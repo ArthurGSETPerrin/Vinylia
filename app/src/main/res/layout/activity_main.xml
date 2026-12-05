@@ -92,7 +92,7 @@
                 android:layout_width="0dp"
                 android:layout_height="0dp" />
 
-            <!-- Halo colore de la pochette (box-shadow 0 0 16vh -3vh var(--dom)) -->
+            <!-- Halo colore de la pochette (box-shadow en couleur dominante) -->
             <View
                 android:id="@+id/glow"
                 android:layout_width="0dp"
