@@ -32,7 +32,7 @@ import kotlin.math.min
 class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
     private companion object {
-        const val ROTATION_MS = 1800.0      // un tour complet = 33 tours/min, comme la page web
+        const val ROTATION_MS = 5000.0      // un tour en 5 s (vitesse du mode lite de la page web, preferee par l utilisateur)
         const val MARGIN = 0.07f            // marge (ombre) de chaque cote
         const val LABEL_INSET = 0.31f       // inset: 31% (CSS)
         const val HOLE = 0.045f             // trou central = 4.5% du diametre
