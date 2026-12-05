@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ComposeShader
-import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -14,7 +12,6 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.SweepGradient
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
@@ -39,13 +36,8 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         const val REF_DIAMETER = 930f       // diametre "1080p" de reference pour les epaisseurs en px
         const val PIC_MAX = 800             // taille max (px) du bitmap picture disc qui tourne
         val VINYL_DEFAULT: Int = Color.rgb(0x0B, 0x0B, 0x0E)
-        val CLEAR_DEFAULT: Int = Color.rgb(0xE6, 0xEE, 0xF5)
         val DOM_DEFAULT: Int = Color.rgb(0x14, 0x14, 0x16)
         val HOLE_COLOR: Int = Color.rgb(0x06, 0x06, 0x08)
-        val IRIDESCENT: IntArray = intArrayOf(
-            0xFFFF9EB1.toInt(), 0xFFA79CFF.toInt(), 0xFF9AD8FF.toInt(),
-            0xFFB4FFD9.toInt(), 0xFFFFE39A.toInt(), 0xFFFFB48F.toInt(), 0xFFFF9EB1.toInt()
-        )
     }
 
     // ---- entrees ----
@@ -88,7 +80,6 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
     }
     private val picDst = RectF()
-    private val screenMode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
     private val matrix = Matrix()
 
     // ---- rotation ----
@@ -138,9 +129,13 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         invalidate()
     }
 
-    /** Couleur du corps du vinyle (null = #0b0b0e) ; clear = verre teinte translucide. */
+    /**
+     * Couleur du corps du vinyle (null = #0b0b0e). clear = verre teinte : le corps est la couleur
+     * du vinyle a 60% d'alpha, uniforme sur tout le disque (le fond transparait), sillons visibles ;
+     * l'etiquette reste 100% opaque.
+     */
     fun setVinyl(color: Int?, clear: Boolean) {
-        val c = opaque(color ?: if (clear) CLEAR_DEFAULT else VINYL_DEFAULT)
+        val c = opaque(color ?: VINYL_DEFAULT)
         if (c == vinyl && clear == this.clear) return
         if (clear != this.clear) shadowDirty = true
         vinyl = c
@@ -314,8 +309,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         val offY = margin * 0.35f
         val outer = radius + margin * 0.65f           // reste dans la vue : offY + outer <= radius + margin
         val innerStop = ((radius - margin * 0.5f) / outer).coerceIn(0f, 0.99f)
-        val alpha = if (clear) 102 else 153           // .4 verre / .6 vinyle
-        val dark = Color.argb(alpha, 0, 0, 0)
+        val dark = Color.argb(if (clear) 128 else 153, 0, 0, 0)   // rgba(0,0,0,.6) ; .5 en clear
         shaderPaint.shader = RadialGradient(
             cx * k, (cy + offY) * k, outer * k,
             intArrayOf(dark, dark, Color.TRANSPARENT), floatArrayOf(0f, innerStop, 1f),
@@ -334,95 +328,51 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         val r = d / 2f
         val p1 = px1()
 
-        if (!clear) {
-            // Fond vinyle
-            fill.color = vinyl
-            c.drawCircle(r, r, r, fill)
-            // Sillons : 1.5px transparent / 3.5px rgba(0,0,0,.42), repetes
-            val period = max(3f, 5f * p1)
-            val dark = Color.argb(107, 0, 0, 0)
+        // Meme pipeline pour un vinyle normal et un vinyle "clear" ; seuls les parametres changent.
+        // clear = verre teinte : couleur UNIFORME a 60% d'alpha sur tout le disque (le fond
+        // transparait uniformement), sillons sombres un peu plus legers + quelques anneaux clairs,
+        // reflet moderé, vignette plus douce, bord blanc 35%.
+
+        // Fond vinyle (uniforme)
+        fill.color = if (clear) withAlpha(vinyl, 153) else vinyl
+        c.drawCircle(r, r, r, fill)
+        // Sillons sombres : 1.5px transparent / 3.5px rgba(0,0,0,.42) (.30 en clear), repetes
+        val period = max(3f, 5f * p1)
+        val dark = Color.argb(if (clear) 77 else 107, 0, 0, 0)
+        shaderPaint.shader = RadialGradient(
+            r, r, period,
+            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, dark, dark),
+            floatArrayOf(0f, 0.3f, 0.3f, 1f), Shader.TileMode.REPEAT
+        )
+        c.drawCircle(r, r, r, shaderPaint)
+        if (clear) {
+            // Quelques anneaux clairs espaces (blanc 6%, 1 anneau sur ~5 periodes) : scintillement du verre
+            val light = Color.argb(15, 255, 255, 255)
             shaderPaint.shader = RadialGradient(
-                r, r, period,
-                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, dark, dark),
-                floatArrayOf(0f, 0.3f, 0.3f, 1f), Shader.TileMode.REPEAT
+                r, r, period * 5f,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, light, light, Color.TRANSPARENT, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.40f, 0.40f, 0.52f, 0.52f, 1f), Shader.TileMode.REPEAT
             )
             c.drawCircle(r, r, r, shaderPaint)
-            // Reflet : blanc 20% a 34%/26% -> 0 a 42%
-            shaderPaint.shader = RadialGradient(
-                d * 0.34f, d * 0.26f, d * 0.42f,
-                Color.argb(51, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
-            )
-            c.drawCircle(r, r, r, shaderPaint)
-            // Vignette interieure (inset 0 0 6vh rgba(0,0,0,.5))
-            shaderPaint.shader = RadialGradient(
-                r, r, r,
-                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(128, 0, 0, 0)),
-                floatArrayOf(0f, 0.8f, 1f), Shader.TileMode.CLAMP
-            )
-            c.drawCircle(r, r, r, shaderPaint)
-            // Bord 1px blanc 5%
-            stroke.strokeWidth = p1
-            stroke.color = Color.argb(13, 255, 255, 255)
-            c.drawCircle(r, r, r - p1 / 2f, stroke)
-        } else {
-            // Verre teinte : couleur du vinyle a ~32% au centre -> ~18% au bord
-            shaderPaint.shader = RadialGradient(
-                r, r, r, withAlpha(vinyl, 82), withAlpha(vinyl, 46), Shader.TileMode.CLAMP
-            )
-            c.drawCircle(r, r, r, shaderPaint)
-            // Sillons clairs : 3px transparent / 3px blanc 8%
-            val period = max(3f, 6f * p1)
-            val light = Color.argb(20, 255, 255, 255)
-            shaderPaint.shader = RadialGradient(
-                r, r, period,
-                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, light, light),
-                floatArrayOf(0f, 0.5f, 0.5f, 1f), Shader.TileMode.REPEAT
-            )
-            c.drawCircle(r, r, r, shaderPaint)
-            // Reflet lineaire 125deg : blanc 45% -> 8% a 24% -> 0 a 48%
-            val dx = 0.819f
-            val dy = 0.574f
-            val half = d * 1.393f / 2f
-            shaderPaint.shader = LinearGradient(
-                r - dx * half, r - dy * half, r + dx * half, r + dy * half,
-                intArrayOf(Color.argb(115, 255, 255, 255), Color.argb(20, 255, 255, 255), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.24f, 0.48f), Shader.TileMode.CLAMP
-            )
-            c.drawCircle(r, r, r, shaderPaint)
-            // Reflet radial : blanc 55% a 30%/22% -> 0 a 44%
-            shaderPaint.shader = RadialGradient(
-                d * 0.30f, d * 0.22f, d * 0.44f,
-                Color.argb(140, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
-            )
-            c.drawCircle(r, r, r, shaderPaint)
-            // Lumiere en haut / ombre en bas (inset 0 3vh 7vh blanc .16 ; inset 0 -2vh 6vh noir .2)
-            shaderPaint.shader = LinearGradient(
-                0f, 0f, 0f, d.toFloat(),
-                intArrayOf(Color.argb(41, 255, 255, 255), Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(51, 0, 0, 0)),
-                floatArrayOf(0f, 0.35f, 0.65f, 1f), Shader.TileMode.CLAMP
-            )
-            c.drawCircle(r, r, r, shaderPaint)
-            // Anneau irise (conic from 210deg, masque 72%..100%), screen, alpha .35
-            val sweep = SweepGradient(r, r, IRIDESCENT, null)
-            matrix.reset()
-            matrix.setRotate(120f, r, r)      // 210deg CSS (depuis le haut) = 120deg depuis 3h
-            sweep.setLocalMatrix(matrix)
-            val mask = RadialGradient(
-                r, r, r,
-                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.72f, 0.84f, 0.97f, 1f), Shader.TileMode.CLAMP
-            )
-            shaderPaint.shader = ComposeShader(sweep, mask, PorterDuff.Mode.DST_IN)
-            shaderPaint.xfermode = screenMode
-            shaderPaint.alpha = 89
-            c.drawCircle(r, r, r, shaderPaint)
-            shaderPaint.xfermode = null
-            shaderPaint.alpha = 255
-            // Bord verre 2px blanc 50%
-            stroke.strokeWidth = 2f * p1
-            stroke.color = Color.argb(128, 255, 255, 255)
-            c.drawCircle(r, r, r - p1, stroke)
         }
+        // Reflet haut-gauche : blanc 20% (28% en clear) a 34%/26% -> 0 a 42%
+        shaderPaint.shader = RadialGradient(
+            d * 0.34f, d * 0.26f, d * 0.42f,
+            Color.argb(if (clear) 71 else 51, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
+        )
+        c.drawCircle(r, r, r, shaderPaint)
+        // Vignette interieure (inset 0 0 6vh rgba(0,0,0,.5) ; .25 en clear)
+        shaderPaint.shader = RadialGradient(
+            r, r, r,
+            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(if (clear) 64 else 128, 0, 0, 0)),
+            floatArrayOf(0f, 0.8f, 1f), Shader.TileMode.CLAMP
+        )
+        c.drawCircle(r, r, r, shaderPaint)
+        // Bord : 1px blanc 5% (1.5px blanc 35% en clear)
+        val rimW = if (clear) 1.5f * p1 else p1
+        stroke.strokeWidth = rimW
+        stroke.color = Color.argb(if (clear) 89 else 13, 255, 255, 255)
+        c.drawCircle(r, r, r - rimW / 2f, stroke)
 
         // Lisere facon label papier autour de l'etiquette (0 0 0 .5vh rgba(0,0,0,.22)) : concentrique, donc fixe
         val lr = labelDiameter / 2f
