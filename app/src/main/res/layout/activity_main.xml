@@ -59,6 +59,68 @@
                 android:text="@string/tagline"
                 android:textAllCaps="true"
                 android:textColor="#8FF6F2EA" />
+
+            <!-- Tuiles « Choisir » / « Mur d'ecoute » (D-pad gauche/droite, OK) -->
+            <LinearLayout
+                android:id="@+id/idle_tiles"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/tile_pick"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:nextFocusRight="@+id/tile_wall"
+                    android:nextFocusLeft="@+id/tile_pick">
+                    <ImageView
+                        android:id="@+id/tile_pick_icon"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:src="@drawable/ic_pick" />
+                    <TextView
+                        android:id="@+id/tile_pick_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/space_grotesk"
+                        android:includeFontPadding="false"
+                        android:text="@string/tile_pick"
+                        android:textAllCaps="true"
+                        android:textColor="#F6F2EA" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/tile_wall"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:nextFocusLeft="@+id/tile_pick"
+                    android:nextFocusRight="@+id/tile_wall">
+                    <ImageView
+                        android:id="@+id/tile_wall_icon"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:src="@drawable/ic_wall" />
+                    <TextView
+                        android:id="@+id/tile_wall_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/space_grotesk"
+                        android:includeFontPadding="false"
+                        android:text="@string/tile_wall"
+                        android:textAllCaps="true"
+                        android:textColor="#F6F2EA" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
     </FrameLayout>
 
@@ -248,6 +310,143 @@
                     android:textColor="#F6F2EA" />
             </LinearLayout>
         </LinearLayout>
+    </FrameLayout>
+
+    <!-- ===== Ecran « Choisir » : grille de la collection ===== -->
+    <FrameLayout
+        android:id="@+id/pick"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D9060608"
+        android:clipChildren="false"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/pick_header"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/pick_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/fraunces"
+                    android:includeFontPadding="false"
+                    android:text="@string/pick_title"
+                    android:textColor="#F6F2EA" />
+                <TextView
+                    android:id="@+id/pick_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/space_grotesk"
+                    android:includeFontPadding="false"
+                    android:textAllCaps="true"
+                    android:textColor="#8FF6F2EA" />
+            </LinearLayout>
+
+            <ScrollView
+                android:id="@+id/pick_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:fadeScrollbars="true"
+                android:scrollbars="none">
+                <LinearLayout
+                    android:id="@+id/pick_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="vertical" />
+            </ScrollView>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/pick_empty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:fontFamily="@font/space_grotesk"
+            android:includeFontPadding="false"
+            android:textAllCaps="true"
+            android:textColor="#8FF6F2EA"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- ===== Ecran « Mur d'ecoute » : casier des dernieres ecoutes ===== -->
+    <FrameLayout
+        android:id="@+id/wall"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D9060608"
+        android:clipChildren="false"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:id="@+id/wall_items"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false" />
+
+        <LinearLayout
+            android:id="@+id/wall_meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wall_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/fraunces"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#F6F2EA" />
+            <TextView
+                android:id="@+id/wall_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:alpha="0.82"
+                android:ellipsize="end"
+                android:fontFamily="@font/fraunces_italic"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#F6F2EA" />
+            <TextView
+                android:id="@+id/wall_when"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/space_grotesk"
+                android:includeFontPadding="false"
+                android:textAllCaps="true"
+                android:textColor="#8FF6F2EA" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/wall_empty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:fontFamily="@font/space_grotesk"
+            android:includeFontPadding="false"
+            android:text="@string/wall_empty"
+            android:textAllCaps="true"
+            android:textColor="#8FF6F2EA"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- Message d'etat (recherche / non reconnu / hors ligne) -->

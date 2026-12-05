@@ -11,4 +11,27 @@
     <string name="settings_hint">http://192.168.1.115:3000</string>
     <string name="settings_ok">Enregistrer</string>
     <string name="settings_help">Appuie sur Menu (ou appui long OK) pour changer l\'adresse</string>
+
+    <!-- Tuiles de l'ecran d'attente -->
+    <string name="tile_pick">Choisir</string>
+    <string name="tile_wall">Mur d\'écoute</string>
+
+    <!-- Ecran « Choisir » -->
+    <string name="pick_title">Choisir un vinyle</string>
+    <plurals name="pick_count">
+        <item quantity="one">%d vinyle</item>
+        <item quantity="other">%d vinyles</item>
+    </plurals>
+    <string name="pick_loading">Chargement de la collection…</string>
+    <string name="pick_offline">Collection indisponible — serveur injoignable</string>
+    <string name="pick_empty">Aucun vinyle dans la collection</string>
+
+    <!-- Ecran « Mur d'ecoute » -->
+    <string name="wall_empty">Aucune écoute pour l\'instant</string>
+    <string name="wall_played_now">Joué à l\'instant</string>
+    <string name="wall_played_min">Joué il y a %d min</string>
+    <string name="wall_played_h">Joué il y a %d h</string>
+    <string name="wall_played_d">Joué il y a %d j</string>
+    <string name="wall_played_date">Joué le %1$d %2$s</string>
+    <string name="wall_played_unknown">Joué récemment</string>
 </resources>

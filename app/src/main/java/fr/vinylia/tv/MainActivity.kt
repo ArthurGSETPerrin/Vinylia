@@ -14,6 +14,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.shapes.OvalShape
 import android.graphics.drawable.shapes.RectShape
 import android.os.Bundle
@@ -28,6 +29,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.Interpolator
@@ -88,6 +90,22 @@ class MainActivity : Activity() {
     private lateinit var factsK: TextView
     private lateinit var factsT: TextView
     private lateinit var status: TextView
+    // Tuiles de l'ecran d'attente + ecrans « Choisir » / « Mur d'ecoute »
+    private lateinit var idleTiles: View
+    private lateinit var tilePick: View
+    private lateinit var tileWall: View
+    private lateinit var pick: PickScreen
+    private lateinit var wall: WallScreen
+    private lateinit var cache: CoverCache
+    private lateinit var history: HistoryStore
+
+    /** Ecran courant : l'attente, le now-playing, ou l'un des deux ecrans superposes. */
+    private enum class Screen { IDLE, NOW, PICK, WALL }
+    private var screen = Screen.IDLE
+    private val overlayOpen get() = screen == Screen.PICK || screen == Screen.WALL
+    // Appui long sur OK (reglages), gere dans dispatchKeyEvent pour marcher meme quand une vue a le focus
+    private var okLongFired = false
+    private val okLongPress = Runnable { okLongFired = true; currentFocus?.isPressed = false; showSettings() }
 
     // Tailles ecran (px) calculees au premier layout
     private var scrW = 0f
@@ -148,6 +166,14 @@ class MainActivity : Activity() {
         playing = findViewById(R.id.playing); wave = findViewById(R.id.wave); playingLabel = findViewById(R.id.playing_label)
         factsBox = findViewById(R.id.facts); factsK = findViewById(R.id.facts_k); factsT = findViewById(R.id.facts_t)
         status = findViewById(R.id.status)
+        idleTiles = findViewById(R.id.idle_tiles); tilePick = findViewById(R.id.tile_pick); tileWall = findViewById(R.id.tile_wall)
+
+        cache = CoverCache(io, main)
+        history = HistoryStore(prefs)
+        pick = PickScreen(this, findViewById(R.id.pick), io, main, cache, easeCss, { serverUrl }) { id -> pickAlbum(id) }
+        wall = WallScreen(this, findViewById(R.id.wall), io, main, cache, easeCss, { serverUrl }, history) { id -> pickAlbum(id) }
+        setupTile(tilePick) { openPick() }
+        setupTile(tileWall) { openWall() }
 
         // Graisses des polices variables (Space Grotesk 400/500/600/700, Fraunces 600 / italique 400)
         tagline.setFontVariationSettings("'wght' 400")
@@ -178,6 +204,7 @@ class MainActivity : Activity() {
             return
         }
         layoutForScreen(); startIdleAnimations(); wordmark.start()
+        tilePick.requestFocus()
     }
 
     // ---------- Mise en page : vw/vh du CSS -> px ----------
@@ -209,6 +236,24 @@ class MainActivity : Activity() {
         }
         tagline.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.35f * vw); tagline.letterSpacing = 0.14f
         (tagline.layoutParams as LinearLayout.LayoutParams).topMargin = (3 * vh).roundToInt()
+        // Tuiles « Choisir » / « Mur d'ecoute » : 18vw x 11vh, coins 16px, 2vw d'ecart
+        (idleTiles.layoutParams as LinearLayout.LayoutParams).topMargin = (6 * vh).roundToInt()
+        for ((i, t) in arrayOf(tilePick, tileWall).withIndex()) {
+            t.layoutParams = (t.layoutParams as LinearLayout.LayoutParams).apply {
+                width = (18 * vw).roundToInt(); height = (11 * vh).roundToInt()
+                marginStart = if (i == 0) 0 else (2 * vw).roundToInt()
+            }
+            t.background = tileBackground(16f * px)
+            val icon = (t as ViewGroup).getChildAt(0)
+            icon.layoutParams = (icon.layoutParams as LinearLayout.LayoutParams).apply {
+                width = (3.6f * vh).roundToInt(); height = (3.6f * vh).roundToInt(); bottomMargin = (1.4f * vh).roundToInt()
+            }
+            val label = t.getChildAt(1) as TextView
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.1f * vw); label.letterSpacing = 0.18f
+            label.setFontVariationSettings("'wght' 500")
+        }
+        pick.layout(vw, vh, px)
+        wall.layout(vw, vh, px)
 
         // --- Scene ---
         stage.layoutParams = (stage.layoutParams as FrameLayout.LayoutParams).apply {
@@ -344,25 +389,108 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    // Menu -> reglages ; appui long sur OK -> reglages. onKeyLongPress n'est livre que si
-    // onKeyDown a consomme la touche ET appele startTracking().
+    // ---------- Telecommande ----------
+    // Tout passe par dispatchKeyEvent : une tuile ou une cellule qui a le focus consommerait
+    // sinon OK avant l'Activity (et l'appui long « reglages » ne marcherait plus).
     private fun isOk(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU) { showSettings(); return true }
-        if (isOk(keyCode)) { event?.startTracking(); return true }
-        return super.onKeyDown(keyCode, event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val up = event.action == KeyEvent.ACTION_UP
+
+        if (code == KeyEvent.KEYCODE_MENU) { if (down && event.repeatCount == 0) showSettings(); return true }
+
+        if (isOk(code)) {
+            if (down && event.repeatCount == 0) {
+                okLongFired = false
+                main.removeCallbacks(okLongPress)
+                main.postDelayed(okLongPress, ViewConfiguration.getLongPressTimeout().toLong() + 150L)
+            } else if (up) {
+                main.removeCallbacks(okLongPress)
+                if (okLongFired) { okLongFired = false; currentFocus?.isPressed = false; return true }  // le dialogue est ouvert : pas de clic
+                if (screen == Screen.WALL) { wall.pickCurrent(); return true }
+            }
+            if (screen == Screen.WALL) return true           // pas de vue focusable sur le mur
+            return super.dispatchKeyEvent(event)             // tuile / cellule : clic normal au relachement
+        }
+
+        if (code == KeyEvent.KEYCODE_BACK && overlayOpen) { if (up) closeOverlay(); return true }
+
+        if (screen == Screen.WALL && down && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            wall.move(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
-    override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
-        if (isOk(keyCode)) { showSettings(); return true }
-        return super.onKeyLongPress(keyCode, event)
+    // ---------- Tuiles et ecrans superposes ----------
+
+    /** Fond des tuiles : repos = blanc 5 % + trait 1px ; focus = blanc 12 % + trait 2px accent. */
+    private fun tileBackground(radius: Float): StateListDrawable {
+        val line = max(1, cssPx.roundToInt())
+        val normal = GradientDrawable().apply { cornerRadius = radius; setColor(0x0DFFFFFF); setStroke(line, 0x29F6F2EA) }
+        val focused = GradientDrawable().apply { cornerRadius = radius; setColor(0x1FFFFFFF); setStroke(max(2, 2 * line), Color.parseColor("#B98A5E")) }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(), normal)
+        }
     }
 
-    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        // Appui court sur OK : rien a faire (un appui long a deja ouvert le dialogue, drapeau CANCELED_LONG_PRESS).
-        if (isOk(keyCode)) return true
-        return super.onKeyUp(keyCode, event)
+    private fun setupTile(t: View, onOpen: () -> Unit) {
+        t.setOnClickListener { onOpen() }
+        t.setOnFocusChangeListener { v, focused ->
+            val s = if (focused) 1.04f else 1f
+            v.animate().scaleX(s).scaleY(s).setDuration(150).setInterpolator(easeCss)
+        }
+    }
+
+    private fun openPick() {
+        if (overlayOpen) return
+        screen = Screen.PICK
+        hideIdleForOverlay()
+        pick.show()
+    }
+
+    private fun openWall() {
+        if (overlayOpen) return
+        screen = Screen.WALL
+        hideIdleForOverlay()
+        wall.show()
+    }
+
+    /** L'ecran d'attente passe sous l'overlay (invisible, sans focus) ; la derive continue a tourner. */
+    private fun hideIdleForOverlay() {
+        if (idle.visibility == View.VISIBLE) {
+            idle.animate().cancel()
+            idle.visibility = View.INVISIBLE
+            wordmark.stop()
+        }
+    }
+
+    /** Retour (touche Back) : on revient a l'attente, ou au now-playing s'il y a un album. */
+    private fun closeOverlay() {
+        if (!overlayOpen) return
+        pick.hide(); wall.hide()
+        if (now.visibility == View.VISIBLE && curId != null) {
+            screen = Screen.NOW
+        } else {
+            screen = Screen.IDLE
+            now.visibility = View.GONE
+            idle.visibility = View.VISIBLE; idle.alpha = 1f
+            wordmark.start(); startIdleAnimations()
+            tilePick.requestFocus()
+        }
+    }
+
+    /** OK sur un album (grille ou mur) : le serveur le diffuse sur /events, l'ecran now-playing suit. */
+    private fun pickAlbum(id: String) {
+        val url = serverUrl
+        io.execute { Api.show(url, id) }
+        pick.hide(); wall.hide()
+        screen = if (now.visibility == View.VISIBLE && curId != null) Screen.NOW else Screen.IDLE
+        if (screen == Screen.IDLE) { idle.visibility = View.VISIBLE; idle.alpha = 1f; wordmark.start() }
+        showStatus(getString(R.string.searching), MUTED)
     }
 
     private fun showSettings() {
@@ -407,6 +535,9 @@ class MainActivity : Activity() {
         }
         disc.setSpinning(false); wave.setRunning(false)
         stopFacts()
+        if (overlayOpen) { hideStatus(); return }       // l'overlay reste ouvert ; l'attente reviendra a sa fermeture
+        screen = Screen.IDLE
+        tilePick.requestFocus()
         idle.animate().cancel()
         if (idle.visibility != View.VISIBLE) { idle.visibility = View.VISIBLE; idle.alpha = 0f }
         idle.animate().alpha(1f).setDuration(700).setInterpolator(easeCss)
@@ -427,6 +558,10 @@ class MainActivity : Activity() {
             return
         }
         curId = id
+        // Nouvel album : un ecran superpose se referme, et l'ecoute entre dans l'historique local.
+        if (overlayOpen) { pick.hide(); wall.hide() }
+        screen = Screen.NOW
+        if (id != null) history.add(Played(id, s.str("title"), s.str("artist"), s.str("cover"), System.currentTimeMillis()))
 
         setVinyl(s); setDisc(s)
         fitTitle(s.str("title"))
@@ -464,6 +599,9 @@ class MainActivity : Activity() {
                 idle.visibility = View.GONE
                 wordmark.stop(); stopIdleAnimations()
             }
+        } else if (idle.visibility == View.INVISIBLE) {
+            // Cache sous un overlay qui vient de se fermer : plus besoin de la derive.
+            idle.visibility = View.GONE; stopIdleAnimations()
         }
         // Un fondu de sortie encore en cours (idle arrive puis album aussitot) est annule.
         now.animate().cancel()
@@ -722,9 +860,6 @@ class MainActivity : Activity() {
     private fun hideStatusIf(resId: Int) { if (statusKey == getString(resId)) hideStatus() }
 
     // ---------- Utilitaires ----------
-
-    /** optString qui renvoie "" (et non "null") pour une valeur JSON null. */
-    private fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
 
     private fun strings(arr: JSONArray?): List<String> {
         if (arr == null) return emptyList()
