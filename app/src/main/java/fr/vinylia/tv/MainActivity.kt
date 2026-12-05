@@ -259,20 +259,20 @@ class MainActivity : Activity() {
         tagline.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.35f * vw); tagline.letterSpacing = 0.14f
         (tagline.layoutParams as LinearLayout.LayoutParams).topMargin = (3 * vh).roundToInt()
         // Tuiles « Choisir » / « Mur d'ecoute » : 18vw x 11vh, coins 16px, 2vw d'ecart
-        (idleTiles.layoutParams as LinearLayout.LayoutParams).topMargin = (6 * vh).roundToInt()
+        // Accueil minimaliste : pas de trait ni de phrase, tuiles icone seule (12vw x 11vh)
+        rule.visibility = View.GONE; tagline.visibility = View.GONE
+        (idleTiles.layoutParams as LinearLayout.LayoutParams).topMargin = (7 * vh).roundToInt()
         for ((i, t) in arrayOf(tilePick, tileWall, tileRandom).withIndex()) {
             t.layoutParams = (t.layoutParams as LinearLayout.LayoutParams).apply {
-                width = (18 * vw).roundToInt(); height = (11 * vh).roundToInt()
+                width = (12 * vw).roundToInt(); height = (11 * vh).roundToInt()
                 marginStart = if (i == 0) 0 else (2 * vw).roundToInt()
             }
             t.background = tileBackground(16f * px)
             val icon = (t as ViewGroup).getChildAt(0)
             icon.layoutParams = (icon.layoutParams as LinearLayout.LayoutParams).apply {
-                width = (3.6f * vh).roundToInt(); height = (3.6f * vh).roundToInt(); bottomMargin = (1.4f * vh).roundToInt()
+                width = (4.6f * vh).roundToInt(); height = (4.6f * vh).roundToInt(); bottomMargin = 0
             }
-            val label = t.getChildAt(1) as TextView
-            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.1f * vw); label.letterSpacing = 0.18f
-            label.setFontVariationSettings("'wght' 500")
+            t.getChildAt(1).visibility = View.GONE
         }
         // Pastille de mise a jour : 1vw, trait accent, sous les tuiles
         updatePill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1f * vw); updatePill.letterSpacing = 0.1f
