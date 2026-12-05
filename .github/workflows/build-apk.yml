@@ -31,10 +31,9 @@ jobs:
       # Cle de signature STABLE, stockee dans les secrets du depot (jamais dans
       # le code) : sans elle, repli sur la cle debug (voir app/build.gradle.kts).
       - name: Keystore
-        if: ${{ secrets.VINYLIA_KEYSTORE_B64 != '' }}
         env:
           KS: ${{ secrets.VINYLIA_KEYSTORE_B64 }}
-        run: echo "$KS" | base64 -d > app/vinylia-release.jks
+        run: if [ -n "$KS" ]; then echo "$KS" | base64 -d > app/vinylia-release.jks; echo "keystore OK"; else echo "pas de secret : signature debug"; fi| base64 -d > app/vinylia-release.jks
 
       - name: Build
         env:
