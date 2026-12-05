@@ -243,6 +243,28 @@ class PickScreen(
         return true
     }
 
+    /**
+     * Tuile « Au hasard » : un id au hasard dans la collection (chargee si besoin), en evitant
+     * `exclude` (les dernieres ecoutes) tant que c'est possible. `cb(null)` si la collection est inaccessible.
+     */
+    fun randomId(exclude: Set<String>, cb: (String?) -> Unit) {
+        fun choose(list: List<Album>): String? {
+            if (list.isEmpty()) return null
+            val pool = list.filter { it.id !in exclude }.ifEmpty { list }
+            return pool[java.util.Random().nextInt(pool.size)].id
+        }
+        if (albums.isNotEmpty()) { cb(choose(albums)); return }
+        val url = server()
+        io.execute {
+            val list = Api.albums(url)
+            main.post {
+                if (activity.isDestroyed) return@post
+                if (list != null) albums = list
+                cb(choose(albums))
+            }
+        }
+    }
+
     private fun focusFirst() {
         val first = cells.firstOrNull()?.view ?: return
         pendingFocus = false

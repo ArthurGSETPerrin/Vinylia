@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Mise a jour depuis la TV : installation de l'APK telecharge -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- TV sans ecran tactile ni leanback obligatoire (sinon l'install est refusee) -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -33,5 +35,14 @@
             </intent-filter>
             <meta-data android:name="com.gathin.tvhome.card" android:resource="@xml/module_card" />
         </activity>
+
+        <!-- Sert l'APK telecharge (cacheDir/updates) a l'installeur systeme -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="fr.vinylia.tv.apk"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <grant-uri-permission android:pathPattern=".*" />
+        </provider>
     </application>
 </manifest>

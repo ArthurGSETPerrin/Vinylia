@@ -96,6 +96,16 @@ class MainActivity : Activity() {
     private lateinit var idleTiles: View
     private lateinit var tilePick: View
     private lateinit var tileWall: View
+    private lateinit var tileRandom: View
+    private lateinit var updatePill: TextView
+    private lateinit var updater: UpdateChecker
+    private var randomBusy = false
+    // Anti burn-in du now-playing : derive lente + attenuation apres 45 min sans changement
+    private var nowDriftX: ObjectAnimator? = null
+    private var nowDriftY: ObjectAnimator? = null
+    private val dimNow = Runnable {
+        if (screen == Screen.NOW && now.visibility == View.VISIBLE) now.animate().alpha(0.78f).setDuration(2000).setInterpolator(easeCss)
+    }
     private lateinit var pick: PickScreen
     private lateinit var wall: WallScreen
     private lateinit var cache: CoverCache
@@ -178,6 +188,12 @@ class MainActivity : Activity() {
         wall = WallScreen(this, findViewById(R.id.wall), io, main, cache, easeCss, { serverUrl }, history) { id -> pickAlbum(id) }
         setupTile(tilePick) { openPick() }
         setupTile(tileWall) { openWall() }
+        tileRandom = findViewById(R.id.tile_random); updatePill = findViewById(R.id.update_pill)
+        setupTile(tileRandom) { pickRandom() }
+        updater = UpdateChecker(this, io, main, prefs)
+        updatePill.setFontVariationSettings("'wght' 500")
+        updatePill.nextFocusUpId = R.id.tile_pick
+        setupTile(updatePill) { onUpdateClick() }
 
         // Graisses des polices variables (Space Grotesk 400/500/600/700, Fraunces 600 / italique 400)
         tagline.setFontVariationSettings("'wght' 400")
@@ -209,6 +225,7 @@ class MainActivity : Activity() {
         }
         layoutForScreen(); startIdleAnimations(); wordmark.start()
         tilePick.requestFocus()
+        checkUpdates()
     }
 
     // ---------- Mise en page : vw/vh du CSS -> px ----------
@@ -242,7 +259,7 @@ class MainActivity : Activity() {
         (tagline.layoutParams as LinearLayout.LayoutParams).topMargin = (3 * vh).roundToInt()
         // Tuiles « Choisir » / « Mur d'ecoute » : 18vw x 11vh, coins 16px, 2vw d'ecart
         (idleTiles.layoutParams as LinearLayout.LayoutParams).topMargin = (6 * vh).roundToInt()
-        for ((i, t) in arrayOf(tilePick, tileWall).withIndex()) {
+        for ((i, t) in arrayOf(tilePick, tileWall, tileRandom).withIndex()) {
             t.layoutParams = (t.layoutParams as LinearLayout.LayoutParams).apply {
                 width = (18 * vw).roundToInt(); height = (11 * vh).roundToInt()
                 marginStart = if (i == 0) 0 else (2 * vw).roundToInt()
@@ -255,6 +272,15 @@ class MainActivity : Activity() {
             val label = t.getChildAt(1) as TextView
             label.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.1f * vw); label.letterSpacing = 0.18f
             label.setFontVariationSettings("'wght' 500")
+        }
+        // Pastille de mise a jour : 1vw, trait accent, sous les tuiles
+        updatePill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1f * vw); updatePill.letterSpacing = 0.1f
+        updatePill.setPadding((1.6f * vw).roundToInt(), (1.1f * vh).roundToInt(), (1.6f * vw).roundToInt(), (1.1f * vh).roundToInt())
+        (updatePill.layoutParams as LinearLayout.LayoutParams).topMargin = (3 * vh).roundToInt()
+        updatePill.background = StateListDrawable().apply {
+            val line = max(1, px.roundToInt())
+            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = 999f; setColor(0x1FFFFFFF); setStroke(max(2, 2 * line), Color.parseColor("#B98A5E")) })
+            addState(intArrayOf(), GradientDrawable().apply { cornerRadius = 999f; setColor(0x0DFFFFFF); setStroke(line, Color.parseColor("#B98A5E")) })
         }
         pick.layout(vw, vh, px)
         wall.layout(vw, vh, px)
@@ -404,6 +430,7 @@ class MainActivity : Activity() {
         if (now.visibility == View.VISIBLE) {
             disc.setSpinning(true); wave.setRunning(true)
             if (facts.size > 1) { main.removeCallbacks(factCycler); main.postDelayed(factCycler, 9_000) }
+            nowDriftX?.resume(); nowDriftY?.resume(); scheduleDim()
         }
         if (idle.visibility == View.VISIBLE) {
             wordmark.start()
@@ -417,6 +444,7 @@ class MainActivity : Activity() {
         wordmark.stop()
         idleDriftX?.pause(); idleDriftY?.pause()
         main.removeCallbacks(factCycler)
+        nowDriftX?.pause(); nowDriftY?.pause(); main.removeCallbacks(dimNow)
         super.onPause()
     }
 
@@ -434,6 +462,7 @@ class MainActivity : Activity() {
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
         val up = event.action == KeyEvent.ACTION_UP
+        if (down && screen == Screen.NOW) wakeNow()
 
         if (code == KeyEvent.KEYCODE_MENU) { if (down && event.repeatCount == 0) showSettings(); return true }
 
@@ -525,6 +554,7 @@ class MainActivity : Activity() {
         } else {
             screen = Screen.IDLE
             now.visibility = View.GONE
+            stopNowDrift()
             idle.visibility = View.VISIBLE; idle.alpha = 1f
             wordmark.start(); startIdleAnimations()
             tilePick.requestFocus()
@@ -584,9 +614,11 @@ class MainActivity : Activity() {
         disc.setSpinning(false); wave.setRunning(false)
         stopFacts()
         if (overlayOpen) { hideStatus(); return }       // l'overlay reste ouvert ; l'attente reviendra a sa fermeture
+        stopNowDrift()
         screen = Screen.IDLE
         tilePick.requestFocus()
         idle.animate().cancel()
+        checkUpdates()
         if (idle.visibility != View.VISIBLE) { idle.visibility = View.VISIBLE; idle.alpha = 0f }
         idle.animate().alpha(1f).setDuration(700).setInterpolator(easeCss)
         wordmark.start()
@@ -608,6 +640,7 @@ class MainActivity : Activity() {
         curId = id
         // Nouvel album : un ecran superpose se referme, et l'ecoute entre dans l'historique local.
         if (overlayOpen) { pick.hide(); wall.hide() }
+        scheduleDim()
         screen = Screen.NOW
         if (id != null) history.add(Played(id, s.str("title"), s.str("artist"), s.str("cover"), System.currentTimeMillis()))
 
@@ -666,6 +699,7 @@ class MainActivity : Activity() {
         now.visibility = View.VISIBLE
         now.alpha = 0f
         now.animate().alpha(1f).setDuration(650).setInterpolator(easeCss)
+        startNowDrift()
 
         val discSize = if (disc.width > 0) disc.width.toFloat() else art * 1.14f
         disc.alpha = 0f; disc.translationX = -0.14f * discSize
@@ -896,6 +930,94 @@ class MainActivity : Activity() {
     private fun stopIdleAnimations() {
         idleDriftX?.cancel(); idleDriftY?.cancel()
         idleDriftX = null; idleDriftY = null
+    }
+
+    // ---------- Now-playing : derive ±0.6vw / ±0.8vh sur 120 s + attenuation a 0.78 apres 45 min ----------
+
+    private fun startNowDrift() {
+        if (scrW == 0f) return
+        if (nowDriftX?.isStarted == true) { nowDriftX?.resume(); nowDriftY?.resume(); return }
+        val dx = 0.6f * vw; val dy = 0.8f * vh
+        nowDriftX = ObjectAnimator.ofFloat(now, View.TRANSLATION_X, -dx, dx).apply {
+            duration = 120_000; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator(); start()
+        }
+        nowDriftY = ObjectAnimator.ofFloat(now, View.TRANSLATION_Y, -dy, dy).apply {
+            duration = 120_000; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator(); start()
+        }
+        scheduleDim()
+    }
+
+    private fun stopNowDrift() {
+        nowDriftX?.cancel(); nowDriftY?.cancel()
+        nowDriftX = null; nowDriftY = null
+        now.translationX = 0f; now.translationY = 0f
+        main.removeCallbacks(dimNow)
+    }
+
+    private fun scheduleDim() {
+        main.removeCallbacks(dimNow)
+        main.postDelayed(dimNow, 45 * 60_000L)
+    }
+
+    /** Touche ou nouvel album : on revient a pleine intensite et on repart pour 45 min. */
+    private fun wakeNow() {
+        main.removeCallbacks(dimNow)
+        if (now.visibility == View.VISIBLE && now.alpha < 1f && now.alpha >= 0.78f) now.animate().alpha(1f).setDuration(400).setInterpolator(easeCss)
+        scheduleDim()
+    }
+
+    // ---------- Tuile « Au hasard » ----------
+
+    private fun pickRandom() {
+        if (randomBusy) return
+        randomBusy = true
+        showStatus(getString(R.string.searching), MUTED)
+        val recent = history.list(5).map { it.id }.toSet()   // pas les 5 dernieres ecoutes
+        pick.randomId(recent) { id ->
+            randomBusy = false
+            if (id == null) showStatus(getString(R.string.random_empty), Color.parseColor("#E9B4B4")) else pickAlbum(id)
+        }
+    }
+
+    // ---------- Mise a jour depuis la TV ----------
+
+    private fun checkUpdates() {
+        updater.check { r ->
+            if (r != null) showUpdatePill(getString(R.string.update_available, r.version)) else hideUpdatePill()
+        }
+    }
+
+    private fun showUpdatePill(text: String) {
+        updatePill.text = text
+        if (updatePill.visibility != View.VISIBLE) {
+            updatePill.visibility = View.VISIBLE; updatePill.alpha = 0f
+            updatePill.animate().alpha(1f).setDuration(400).setInterpolator(easeCss)
+        }
+        for (t in arrayOf(tilePick, tileWall, tileRandom)) t.nextFocusDownId = R.id.update_pill
+    }
+
+    private fun hideUpdatePill() {
+        if (updatePill.isFocused) tilePick.requestFocus()
+        updatePill.visibility = View.GONE
+        for (t in arrayOf(tilePick, tileWall, tileRandom)) t.nextFocusDownId = View.NO_ID
+    }
+
+    private fun onUpdateClick() {
+        val r = updater.latest ?: return
+        if (updater.downloading) return
+        if (!updater.canInstall()) {
+            // Reglage TV a faire une fois : « Installer des applis inconnues » pour Vinylia.
+            updatePill.text = getString(R.string.update_permission)
+            updater.openInstallPermission()
+            return
+        }
+        updater.download(r, { pct -> updatePill.text = getString(R.string.update_downloading, pct) }) { file ->
+            if (file == null) { updatePill.text = getString(R.string.update_error); return@download }
+            updatePill.text = getString(R.string.update_installing)
+            if (!updater.install(file)) updatePill.text = getString(R.string.update_error)
+        }
     }
 
     // ---------- Message d'etat (#status) ----------

@@ -11,8 +11,8 @@ android {
         applicationId = "fr.vinylia.tv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "0.3.4"
+        versionCode = 12
+        versionName = "0.3.5"
     }
 
     // Signature STABLE via les secrets GitHub (VINYLIA_KEYSTORE_B64 + VINYLIA_KEYSTORE_PASS),
@@ -34,6 +34,9 @@ android {
             signingConfig = signingConfigs.findByName("vinylia") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // BuildConfig.VERSION_NAME est lu par UpdateChecker
+    buildFeatures { buildConfig = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

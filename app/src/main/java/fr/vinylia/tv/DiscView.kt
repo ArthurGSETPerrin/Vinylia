@@ -434,11 +434,12 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
 
     /**
      * Stries radiales asymetriques (tournent avec l'etiquette) pour rendre la rotation du corps
-     * perceptible : ~60 fines stries (0.6-2.5 deg) alternant blanc/noir tres faibles, a des angles
-     * pseudo-aleatoires deterministes (Random seede), bords doux (triple passe), plus 3 larges
-     * "balayages" lumineux (14-22 deg, blanc 14) comme le reflet anisotrope d'un vrai disque.
-     * Intensite : nulle au bord de l'etiquette, max vers 65% du rayon, nulle au bord (masque DST_IN).
-     * Hors du cercle : transparent.
+     * perceptible : ~35 fines stries (0.6-2.5 deg) alternant blanc/noir TRES faibles (blanc <= 8,
+     * noir <= 10 avant attenuation), a des angles pseudo-aleatoires deterministes (Random seede),
+     * bords doux (triple passe), plus 3 larges "balayages" lumineux (20-30 deg, blanc ~6) : un
+     * glint anisotrope qui derive, pas des veines. Un vinyle noir doit rester noir au premier regard.
+     * Intensite : nulle au bord de l'etiquette, pleine seulement entre 60% et 78% du rayon,
+     * nulle au bord (masque DST_IN). Hors du cercle : transparent.
      */
     private fun buildStreaks(): Bitmap? {
         val d = max(2, diameter / 2)                  // demi-resolution (motif doux), etire x2 au blit
@@ -456,10 +457,10 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         fill.style = Paint.Style.FILL
         for (i in 0 until 3) {
             val start = rnd.nextFloat() * 360f
-            val sweep = 14f + rnd.nextFloat() * 8f
+            val sweep = 20f + rnd.nextFloat() * 10f                 // 20-30 deg : nappe douce
             for (pass in 0 until 3) {
-                val shrink = pass * 2f
-                fill.color = Color.argb(5, 255, 255, 255)          // 3 x ~5 = ~14 au coeur
+                val shrink = pass * 3f
+                fill.color = Color.argb(2, 255, 255, 255)          // 3 x 2 = ~6 au coeur
                 wedgePath.reset()
                 wedgePath.moveTo(r, r)
                 wedgePath.arcTo(wedgeRect, start + shrink, sweep - 2f * shrink, false)
@@ -469,13 +470,14 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         }
 
         // Fines stries : lignes radiales, triple passe (large/faible -> fine/forte) = bord doux
-        val count = 60
+        val count = 35
         for (i in 0 until count) {
             val ang = Math.toRadians((rnd.nextFloat() * 360f).toDouble())
             val widthDeg = 0.6f + rnd.nextFloat() * 1.9f
             val w = max(1f, widthDeg * degToPx)
             val white = i % 2 == 0
-            val alpha = if (white) 10 + rnd.nextInt(13) else 12 + rnd.nextInt(17)
+            // blanc 4-8, noir 5-10 (avant la triple passe /4, /3, /2)
+            val alpha = if (white) 4 + rnd.nextInt(5) else 5 + rnd.nextInt(6)
             val cosA = Math.cos(ang).toFloat()
             val sinA = Math.sin(ang).toFloat()
             val x0 = r + cosA * inner
@@ -494,11 +496,12 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             c.drawLine(x0, y0, x1, y1, streakPaint)
         }
 
-        // Masque radial (DST_IN sur TOUT le bitmap) : 0 sous l'etiquette, max a ~65%, 0 au bord
+        // Masque radial (DST_IN sur TOUT le bitmap) : 0 sous l'etiquette (38%), montee douce,
+        // plein seulement entre 60% et 78%, descente douce jusqu'a 0 au bord
         shaderPaint.shader = RadialGradient(
             r, r, r,
             intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.38f, 0.55f, 0.82f, 1f), Shader.TileMode.CLAMP
+            floatArrayOf(0f, 0.38f, 0.60f, 0.78f, 1f), Shader.TileMode.CLAMP
         )
         shaderPaint.xfermode = dstInMode
         c.drawRect(0f, 0f, d.toFloat(), d.toFloat(), shaderPaint)

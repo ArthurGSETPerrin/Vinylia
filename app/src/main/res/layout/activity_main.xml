@@ -104,7 +104,7 @@
                     android:gravity="center"
                     android:orientation="vertical"
                     android:nextFocusLeft="@+id/tile_pick"
-                    android:nextFocusRight="@+id/tile_wall">
+                    android:nextFocusRight="@+id/tile_random">
                     <ImageView
                         android:id="@+id/tile_wall_icon"
                         android:layout_width="0dp"
@@ -120,7 +120,46 @@
                         android:textAllCaps="true"
                         android:textColor="#F6F2EA" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/tile_random"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:nextFocusLeft="@+id/tile_wall"
+                    android:nextFocusRight="@+id/tile_random">
+                    <ImageView
+                        android:id="@+id/tile_random_icon"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:src="@drawable/ic_random" />
+                    <TextView
+                        android:id="@+id/tile_random_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/space_grotesk"
+                        android:includeFontPadding="false"
+                        android:text="@string/tile_random"
+                        android:textAllCaps="true"
+                        android:textColor="#F6F2EA" />
+                </LinearLayout>
             </LinearLayout>
+
+            <!-- Pastille « Mise a jour disponible » (DPAD bas depuis les tuiles) -->
+            <TextView
+                android:id="@+id/update_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:focusable="true"
+                android:clickable="true"
+                android:fontFamily="@font/space_grotesk"
+                android:includeFontPadding="false"
+                android:textAllCaps="true"
+                android:textColor="#F6F2EA"
+                android:visibility="gone" />
         </LinearLayout>
     </FrameLayout>
 

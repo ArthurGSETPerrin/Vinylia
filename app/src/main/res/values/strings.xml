@@ -15,6 +15,15 @@
     <!-- Tuiles de l'ecran d'attente -->
     <string name="tile_pick">Choisir</string>
     <string name="tile_wall">Mur d\'écoute</string>
+    <string name="tile_random">Au hasard</string>
+    <string name="random_empty">Collection indisponible</string>
+
+    <!-- Mise a jour -->
+    <string name="update_available">Mise à jour %s disponible\u00A0·\u00A0OK pour installer</string>
+    <string name="update_downloading">Téléchargement %d\u00A0%%</string>
+    <string name="update_installing">Ouverture de l\'installeur…</string>
+    <string name="update_permission">Autorise Vinylia à installer, puis réessaie</string>
+    <string name="update_error">Échec du téléchargement\u00A0·\u00A0OK pour réessayer</string>
 
     <!-- Ecran « Choisir » -->
     <string name="pick_title">Choisir un vinyle</string>
