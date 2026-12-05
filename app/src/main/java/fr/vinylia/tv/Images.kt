@@ -3,17 +3,24 @@ package fr.vinylia.tv
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Telechargement + preparation des pochettes, en gardant la memoire basse. */
+/** Telechargement + preparation des images (pochette, picture disc, reflet). */
 object Images {
 
-    /** Charge l'image en la sous-echantillonnant pour ne pas depasser `maxSide` px. */
-    fun fetch(url: String, maxSide: Int): Bitmap? {
+    /**
+     * Charge l'image en la sous-echantillonnant pour ne pas descendre sous `maxSide` px
+     * (le resultat fait entre maxSide et 2*maxSide de cote).
+     */
+    fun fetch(url: String, maxSide: Int, config: Bitmap.Config = Bitmap.Config.ARGB_8888): Bitmap? {
         val bytes = try {
             (URL(url).openConnection() as HttpURLConnection).run {
                 connectTimeout = 8_000; readTimeout = 15_000
@@ -23,33 +30,42 @@ object Images {
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= maxSide && bounds.outHeight / (sample * 2) >= maxSide) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565   // 2 octets/pixel suffisent
+            inPreferredConfig = config
         }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        return try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) } catch (_: Throwable) { null }
     }
 
     /**
-     * Fond "floute" gratuit : on reduit la pochette a 24x24 (filtre bilineaire),
-     * l'ImageView l'etire ensuite sur tout l'ecran. Saturation 1.35, luminosite 0.62
-     * appliquees une fois ici, pas a chaque image.
+     * Reflet de la pochette (.reflection) : bande du bas de la pochette, retournee,
+     * adoucie (reduite a 256 px de large = flou gratuit), et fondue vers le bas
+     * (mask : opaque .9 cote pochette -> transparent a 32 % de la hauteur).
+     * `ratio` = hauteur / largeur du reflet (26 % en CSS). Calcule une seule fois par pochette.
      */
-    fun blurredBackground(cover: Bitmap): Bitmap {
-        val mid = Bitmap.createScaledBitmap(cover, 96, 96, true)
-        val small = Bitmap.createScaledBitmap(mid, 24, 24, true)
-        if (mid !== small) mid.recycle()
-        val out = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
-        val cm = ColorMatrix().apply {
-            setSaturation(1.35f)
-            postConcat(ColorMatrix().apply { setScale(0.62f, 0.62f, 0.62f, 1f) })
+    fun reflection(cover: Bitmap, ratio: Float = 0.26f): Bitmap {
+        val w = 256
+        val h = (w * ratio).toInt().coerceAtLeast(2)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        // Pochette etiree a w de large, retournee : son bord bas arrive en haut du reflet.
+        val s = w.toFloat() / cover.width
+        val m = Matrix().apply {
+            setScale(s, -s)
+            postTranslate(0f, cover.height * s)
         }
-        Canvas(out).drawBitmap(small, 0f, 0f, Paint().apply {
-            colorFilter = ColorMatrixColorFilter(cm); isFilterBitmap = true
-        })
-        small.recycle()
+        c.drawBitmap(cover, m, Paint(Paint.FILTER_BITMAP_FLAG))
+        // Masque alpha (DST_IN) : .9 en haut -> 0 a 32 % de la hauteur.
+        val mask = Paint().apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+            shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
+                intArrayOf(Color.argb(230, 0, 0, 0), Color.TRANSPARENT, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.32f, 1f), Shader.TileMode.CLAMP)
+        }
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), mask)
         return out
     }
 }

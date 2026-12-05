@@ -1,6 +1,5 @@
 package fr.vinylia.tv
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,38 +7,51 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
-import kotlin.math.sin
+import android.view.animation.PathInterpolator
 
-/** Les 5 barres "now playing" qui respirent, chacune a son rythme. */
+/**
+ * Les 5 barres ".wave" du "En lecture" : scaleY 0.18 -> 1 -> 0.18, ease-in-out,
+ * avec les durees / delais CSS (1.2s, .9s/.15s, 1.5s/.05s, 1.0s/.30s, 1.7s/.10s).
+ * Largeur attendue : 9 x (0.42vw) = 5 barres + 4 espaces de meme largeur.
+ */
 class WaveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = 178 }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
-    private val periods = floatArrayOf(1.2f, 0.9f, 1.5f, 1.0f, 1.7f)
-    private val phases = floatArrayOf(0f, 0.15f, 0.05f, 0.30f, 0.10f)
-    private var t = 0f
+    private val durations = floatArrayOf(1.2f, 0.9f, 1.5f, 1.0f, 1.7f)
+    private val delays = floatArrayOf(0f, 0.15f, 0.05f, 0.30f, 0.10f)
+    private val ease = PathInterpolator(0.42f, 0f, 0.58f, 1f)   // CSS ease-in-out
     private var c1 = Color.parseColor("#6D5B7E")
     private var c2 = Color.parseColor("#B98A5E")
-    private val anim = ValueAnimator.ofFloat(0f, 1_000f).apply {
-        duration = 1_000_000L
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = null
-        addUpdateListener { t = it.animatedValue as Float; invalidate() }
+    private var running = false
+    private var t0 = 0L
+    private val frame = object : Runnable {
+        override fun run() {
+            if (!running) return
+            invalidate()
+            postOnAnimation(this)
+        }
     }
 
+    init { setLayerType(LAYER_TYPE_HARDWARE, null) }
+
+    /** Degrade "to top" : a2 en bas, a3 en haut. */
     fun setColors(bottom: Int, top: Int) {
         c1 = bottom; c2 = top
         updateShader()
     }
 
     fun setRunning(on: Boolean) {
-        if (on) { if (!anim.isStarted) anim.start() } else anim.cancel()
+        if (on == running) return
+        running = on
+        if (on) { t0 = SystemClock.uptimeMillis(); postOnAnimation(frame) }
+        else { removeCallbacks(frame); invalidate() }
     }
 
-    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { removeCallbacks(frame); super.onDetachedFromWindow() }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = updateShader()
 
@@ -50,17 +62,21 @@ class WaveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nu
     }
 
     override fun onDraw(c: Canvas) {
-        val n = periods.size
-        val bw = width / (n * 2.2f)
-        val gap = bw * 1.2f
+        val n = durations.size
+        val bw = width / (2f * n - 1f)
+        val hgt = height.toFloat()
+        val t = if (running) (SystemClock.uptimeMillis() - t0) / 1000f else 0f
         for (i in 0 until n) {
-            // ease-in-out entre 16 % et 100 % de la hauteur
-            val s = (sin(((t / periods[i]) + phases[i]) * 2f * Math.PI.toFloat()) + 1f) / 2f
-            val e = AccelerateDecelerateInterpolator().getInterpolation(s)
-            val h = height * (0.16f + 0.84f * e)
-            val x = i * (bw + gap)
-            rect.set(x, height - h, x + bw, height.toFloat())
-            c.drawRoundRect(rect, bw, bw, paint)
+            val s: Float = if (running) {
+                var ph = ((t - delays[i]) / durations[i]) % 1f
+                if (ph < 0f) ph += 1f
+                if (ph < 0.5f) 0.18f + 0.82f * ease.getInterpolation(ph * 2f)
+                else 1f - 0.82f * ease.getInterpolation((ph - 0.5f) * 2f)
+            } else 0.18f
+            val h = hgt * s
+            val x = i * 2f * bw
+            rect.set(x, hgt - h, x + bw, hgt)
+            c.drawRoundRect(rect, bw / 2f, bw / 2f, paint)
         }
     }
 }
