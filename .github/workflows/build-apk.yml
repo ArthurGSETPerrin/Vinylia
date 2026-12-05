@@ -1,4 +1,14 @@
-# Compile l'APK Vinylia TV sur GitHub (gratuit) : a chaque push sur main,
+# Compile l'APK Vinylia TV sur GitHub (gratuit) : a chaque push sur main,      # Cle de signature stable, stockee dans les secrets du depot (jamais dans le code).
+      - name: Keystore
+        if: ${{ env.KS != '' }}
+        env:
+          KS: ${{ secrets.VINYLIA_KEYSTORE_B64 }}
+        run: echo "$KS" | base64 -d > app/vinylia-release.jks
+
+      - name: Build
+        env:
+          VINYLIA_KEYSTORE_PASS: ${{ secrets.VINYLIA_KEYSTORE_PASS }}
+        run: |
 # l'APK est disponible dans l'onglet Actions (artefact) ; a chaque tag v*,
 # il est attache a une Release -> installable depuis la TV avec l'appli
 # "Downloader" en pointant sur l'URL de la release.

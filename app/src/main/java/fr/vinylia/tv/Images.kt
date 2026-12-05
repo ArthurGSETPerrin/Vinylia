@@ -37,16 +37,31 @@ object Images {
             inSampleSize = sample
             inPreferredConfig = config
         }
-        return try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) } catch (_: Throwable) { null }
+        val raw = try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) } catch (_: Throwable) { null } ?: return null
+        // inSampleSize ne donne qu'une puissance de 2 (resultat entre maxSide et 2*maxSide) :
+        // on ramene exactement le grand cote a maxSide et on libere l'intermediaire.
+        val longSide = maxOf(raw.width, raw.height)
+        if (longSide <= maxSide) return raw
+        val k = maxSide.toFloat() / longSide
+        val sw = (raw.width * k).toInt().coerceAtLeast(1)
+        val sh = (raw.height * k).toInt().coerceAtLeast(1)
+        return try {
+            val scaled = Bitmap.createScaledBitmap(raw, sw, sh, true)
+            if (scaled !== raw) raw.recycle()
+            scaled
+        } catch (_: Throwable) { raw.recycle(); null }
     }
 
     /**
      * Reflet de la pochette (.reflection) : bande du bas de la pochette, retournee,
      * adoucie (reduite a 256 px de large = flou gratuit), et fondue vers le bas
      * (mask : opaque .9 cote pochette -> transparent a 32 % de la hauteur).
-     * `ratio` = hauteur / largeur du reflet (26 % en CSS). Calcule une seule fois par pochette.
+     * `ratio` = hauteur / largeur du reflet (26 % en CSS). Calcule une seule fois par pochette ;
+     * null si la memoire manque (le reflet est alors simplement omis).
      */
-    fun reflection(cover: Bitmap, ratio: Float = 0.26f): Bitmap {
+    fun reflection(cover: Bitmap, ratio: Float = 0.26f): Bitmap? = try { reflectionUnsafe(cover, ratio) } catch (_: Throwable) { null }
+
+    private fun reflectionUnsafe(cover: Bitmap, ratio: Float): Bitmap {
         val w = 256
         val h = (w * ratio).toInt().coerceAtLeast(2)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

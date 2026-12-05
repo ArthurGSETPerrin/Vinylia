@@ -156,7 +156,7 @@ class MainActivity : Activity() {
         artist.setFontVariationSettings("'wght' 400, 'opsz' 30")
         playingLabel.setFontVariationSettings("'wght' 500")
         factsK.setFontVariationSettings("'wght' 700")
-        factsT.setFontVariationSettings("'wght' 400, 'opsz' 18")
+        factsT.setFontVariationSettings("'wght' 400, 'opsz' 23")
         status.setFontVariationSettings("'wght' 400")
 
         glow.background = glowDrawable
@@ -167,7 +167,17 @@ class MainActivity : Activity() {
         applyPalette(Color.parseColor("#2A2730"), Color.parseColor("#3A3550"),
             Color.parseColor("#6D5B7E"), Color.parseColor("#B98A5E"))
 
-        root.post { layoutForScreen(); startIdleAnimations(); wordmark.start() }
+        root.post { firstLayout() }
+    }
+
+    private var layoutTries = 0
+    /** Premier passage : tant que la racine n'est pas mesuree, on reessaie au prochain tour. */
+    private fun firstLayout() {
+        if (root.width <= 0 || root.height <= 0) {
+            if (layoutTries++ < 120 && !isDestroyed) root.post { firstLayout() }
+            return
+        }
+        layoutForScreen(); startIdleAnimations(); wordmark.start()
     }
 
     // ---------- Mise en page : vw/vh du CSS -> px ----------
@@ -249,7 +259,7 @@ class MainActivity : Activity() {
         (eyebrow.layoutParams as LinearLayout.LayoutParams).bottomMargin = (2.6f * vh).roundToInt()
 
         title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 4.9f * vw); title.letterSpacing = -0.005f
-        title.setLineSpacing(0f, 0.98f)
+        setLineHeightEm(title, 0.98f)
         (title.layoutParams as LinearLayout.LayoutParams).bottomMargin = (2 * vh).roundToInt()
 
         artist.setTextSize(TypedValue.COMPLEX_UNIT_PX, 2.1f * vw); artist.letterSpacing = 0.005f
@@ -264,17 +274,28 @@ class MainActivity : Activity() {
             width = (9 * 0.42f * vw).roundToInt(); height = (3.4f * vh).roundToInt()
         }
         playingLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.92f * vw); playingLabel.letterSpacing = 0.26f
-        (playingLabel.layoutParams as LinearLayout.LayoutParams).marginStart = (1 * vw).roundToInt()
+        (playingLabel.layoutParams as LinearLayout.LayoutParams).apply {   // gap: 1vw
+            val gap = (1 * vw).roundToInt(); leftMargin = gap; marginStart = gap
+        }
 
         (factsBox.layoutParams as LinearLayout.LayoutParams).topMargin = (3.4f * vh).roundToInt()
         factsK.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.9f * vw); factsK.letterSpacing = 0.26f
         (factsK.layoutParams as LinearLayout.LayoutParams).bottomMargin = (1.1f * vh).roundToInt()
-        factsT.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.2f * vw); factsT.setLineSpacing(0f, 1.3f)
+        factsT.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.2f * vw)
+        setLineHeightEm(factsT, 1.3f)                  // line-height: 1.3 (em, pas x la hauteur native de la police)
 
         status.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.5f * vw); status.letterSpacing = 0.1f
         (status.layoutParams as FrameLayout.LayoutParams).bottomMargin = (7 * vh).roundToInt()
 
         root.requestLayout()
+    }
+
+    /** line-height CSS en em : interligne = em * taille, quelle que soit la hauteur native (ascent+descent) de la police. */
+    private fun setLineHeightEm(tv: TextView, em: Float) = tv.setLineSpacing(lineSpacingExtra(tv.paint, em), 1f)
+
+    private fun lineSpacingExtra(paint: TextPaint, em: Float): Float {
+        val fm = paint.fontMetrics
+        return em * paint.textSize - (fm.descent - fm.ascent)
     }
 
     private fun roundOutline(radius: Float) = object : ViewOutlineProvider() {
@@ -323,14 +344,25 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    // Menu -> reglages ; appui long sur OK -> reglages. onKeyLongPress n'est livre que si
+    // onKeyDown a consomme la touche ET appele startTracking().
+    private fun isOk(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_MENU) { showSettings(); return true }
+        if (isOk(keyCode)) { event?.startTracking(); return true }
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) { showSettings(); return true }
+        if (isOk(keyCode)) { showSettings(); return true }
         return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        // Appui court sur OK : rien a faire (un appui long a deja ouvert le dialogue, drapeau CANCELED_LONG_PRESS).
+        if (isOk(keyCode)) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun showSettings() {
@@ -412,15 +444,16 @@ class MainActivity : Activity() {
             val seq = ++coverSeq
             io.execute {
                 val bmp = Images.fetch(coverUrl, 1080, Bitmap.Config.ARGB_8888) ?: return@execute
-                val refl = Images.reflection(bmp, 0.26f)
+                val refl = Images.reflection(bmp, 0.26f)          // null si la memoire manque
                 main.post {
-                    if (seq != coverSeq || isDestroyed) { bmp.recycle(); refl.recycle(); return@post }
+                    if (seq != coverSeq || isDestroyed) { bmp.recycle(); refl?.recycle(); return@post }
                     currentCover = coverUrl
                     cover.setImageBitmap(bmp)
                     cover.animate().alpha(1f).setDuration(800).setInterpolator(easeCss)
-                    reflection.setImageBitmap(refl)
+                    if (refl != null) reflection.setImageBitmap(refl)
                     disc.setCover(bmp)
-                    mesh.setCover(bmp)
+                    // Fond floute = couche optionnelle : s'il manque de memoire, on la saute.
+                    try { mesh.setCover(bmp) } catch (_: Throwable) { try { mesh.setCover(null) } catch (_: Throwable) {} }
                 }
             }
         }
@@ -614,12 +647,13 @@ class MainActivity : Activity() {
             while (size > 22f * cssPx && guard++ < 40) {
                 paint.textSize = size
                 val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-                    .setLineSpacing(0f, 0.98f).setIncludePad(false).build()
+                    .setLineSpacing(lineSpacingExtra(paint, 0.98f), 1f).setIncludePad(false).build()
                 if (layout.lineCount <= 2) break
                 size *= 0.95f
             }
         }
         title.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+        setLineHeightEm(title, 0.98f)                  // l'interligne suit la taille reduite
         title.text = text
     }
 

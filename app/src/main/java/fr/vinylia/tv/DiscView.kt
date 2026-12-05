@@ -27,16 +27,17 @@ import kotlin.math.min
  * Tout le "dessin" (corps + sillons + reflets, etiquette-pochette, picture disc, ombre portee)
  * est pre-rendu dans des Bitmaps quand une entree change (taille, couleur, image). A chaque
  * frame on ne fait que blitter ces bitmaps : le corps est fixe (sillons concentriques), seule
- * l'etiquette tourne (ou tout le disque pour un picture disc), a 33 1/3 tr/min = 1.8 s / tour.
+ * l'etiquette tourne (ou tout le disque pour un picture disc), un tour toutes les ROTATION_MS ms.
  */
 class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
     private companion object {
-        const val TURN_MS = 1800.0          // 33 1/3 tr/min
+        const val ROTATION_MS = 1800.0      // un tour complet = 33 tours/min, comme la page web
         const val MARGIN = 0.07f            // marge (ombre) de chaque cote
         const val LABEL_INSET = 0.31f       // inset: 31% (CSS)
         const val HOLE = 0.045f             // trou central = 4.5% du diametre
         const val REF_DIAMETER = 930f       // diametre "1080p" de reference pour les epaisseurs en px
+        const val PIC_MAX = 800             // taille max (px) du bitmap picture disc qui tourne
         val VINYL_DEFAULT: Int = Color.rgb(0x0B, 0x0B, 0x0E)
         val CLEAR_DEFAULT: Int = Color.rgb(0xE6, 0xEE, 0xF5)
         val DOM_DEFAULT: Int = Color.rgb(0x14, 0x14, 0x16)
@@ -82,10 +83,11 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    /** Depose l'image uniquement la ou le cercle de fond existe deja : hors du cercle -> transparent. */
+    private val atopPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
     }
+    private val picDst = RectF()
     private val screenMode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
     private val matrix = Matrix()
 
@@ -102,7 +104,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             }
             if (lastFrameNanos != 0L) {
                 val dtMs = (frameTimeNanos - lastFrameNanos) / 1_000_000.0
-                angle = (angle + dtMs / TURN_MS * 360.0) % 360.0
+                angle = (angle + dtMs / ROTATION_MS * 360.0) % 360.0
             }
             lastFrameNanos = frameTimeNanos
             invalidate()
@@ -216,6 +218,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         cx = w / 2f
         cy = h / 2f
         shadowDst.set(0f, 0f, w.toFloat(), h.toFloat())
+        picDst.set(cx - radius, cy - radius, cx + radius, cy + radius)
     }
 
     // =====================================================================
@@ -234,7 +237,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             // Picture disc : tout le disque tourne.
             canvas.save()
             canvas.rotate(a, cx, cy)
-            canvas.drawBitmap(pic, cx - radius, cy - radius, bmpPaint)
+            canvas.drawBitmap(pic, null, picDst, bmpPaint)   // bitmap <= PIC_MAX px, etire au diametre
             canvas.restore()
         } else {
             bodyBmp?.let { canvas.drawBitmap(it, cx - radius, cy - radius, bmpPaint) }
@@ -467,21 +470,28 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         stroke.color = Color.argb(41, 255, 255, 255)
         c.drawCircle(r, r, r - p1 / 2f, stroke)
 
-        drawHole(c, r, r, p1)
+        drawHole(c, r, r, diameter.toFloat(), p1)
         shaderPaint.shader = null
         return bmp
     }
 
-    /** Picture disc (tourne en entier) : fond dominant + image recadree/decalee/zoomee, vignette, bord, trou. */
+    /**
+     * Picture disc (tourne en entier) : fond dominant + image recadree/decalee/zoomee, vignette, bord, trou.
+     * Rendu a PIC_MAX px maximum (etire au blit) pour menager le GPU. Tout ce qui est hors du cercle
+     * reste transparent : le fond est un CERCLE (pas un rectangle), l'image est deposee en SRC_ATOP
+     * (elle n'existe que la ou le cercle existe, bord anti-aliase conserve), les passes suivantes
+     * (vignette, bord, trou) sont des cercles.
+     */
     private fun buildPicture(): Bitmap? {
-        val d = diameter
         val img = picture ?: return null
+        val d = min(diameter, PIC_MAX)
         val bmp = newBitmap(d, d) ?: return null
         val c = Canvas(bmp)
         val r = d / 2f
-        val p1 = px1()
+        val p1 = max(1f, d / REF_DIAMETER)
 
-        c.drawColor(dominant)
+        fill.color = dominant
+        c.drawCircle(r, r, r, fill)
         if (!img.isRecycled && img.width > 0 && img.height > 0) {
             // center / cover
             val s = max(d.toFloat() / img.width, d.toFloat() / img.height)
@@ -491,10 +501,8 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             // transform: translate(ox%, oy%) scale(s) -> scale autour du centre puis translation
             matrix.postScale(picScale, picScale, r, r)
             matrix.postTranslate(picOx / 100f * d, picOy / 100f * d)
-            c.drawBitmap(img, matrix, bmpPaint)
+            c.drawBitmap(img, matrix, atopPaint)
         }
-        // Recadrage circulaire anti-aliase (DST_IN)
-        c.drawCircle(r, r, r, maskPaint)
 
         // Vignette interieure (inset 0 0 6vh rgba(0,0,0,.45))
         shaderPaint.shader = RadialGradient(
@@ -508,14 +516,14 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         stroke.color = Color.argb(20, 255, 255, 255)
         c.drawCircle(r, r, r - p1 / 2f, stroke)
 
-        drawHole(c, r, r, p1)
+        drawHole(c, r, r, d.toFloat(), p1)
         shaderPaint.shader = null
         return bmp
     }
 
-    /** Trou central : 4.5% du diametre, #060608, lisere 1px noir .7. */
-    private fun drawHole(c: Canvas, x: Float, y: Float, p1: Float) {
-        val hr = diameter * HOLE / 2f
+    /** Trou central : 4.5% du diametre du disque (discD, en px du bitmap), #060608, lisere 1px noir .7. */
+    private fun drawHole(c: Canvas, x: Float, y: Float, discD: Float, p1: Float) {
+        val hr = discD * HOLE / 2f
         fill.color = HOLE_COLOR
         c.drawCircle(x, y, hr, fill)
         stroke.strokeWidth = p1

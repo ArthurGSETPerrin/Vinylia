@@ -11,16 +11,27 @@ android {
         applicationId = "fr.vinylia.tv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
+    }
+
+    // Signature STABLE via les secrets GitHub (VINYLIA_KEYSTORE_B64 + VINYLIA_KEYSTORE_PASS),
+    // decodes par le workflow dans app/vinylia-release.jks. Sans secrets (ou en local),
+    // repli sur la cle debug : l APK s installe mais pas par-dessus une autre signature.
+    val ks = file("vinylia-release.jks")
+    val ksPass = System.getenv("VINYLIA_KEYSTORE_PASS") ?: ""
+    if (ks.exists() && ksPass.isNotEmpty()) {
+        signingConfigs.create("vinylia") {
+            storeFile = ks; storePassword = ksPass; keyAlias = "vinylia"; keyPassword = ksPass
+        }
     }
 
     buildTypes {
         release {
             // Pas d'obfuscation : appli minuscule, et un crash lisible vaut mieux.
             isMinifyEnabled = false
-            // Signature debug = suffisant pour sideloader sur sa propre TV.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signature stable (voir signingConfigs).
+            signingConfig = signingConfigs.findByName("vinylia") ?: signingConfigs.getByName("debug")
         }
     }
 

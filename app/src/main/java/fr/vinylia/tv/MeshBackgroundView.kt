@@ -3,7 +3,6 @@ package fr.vinylia.tv
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -12,9 +11,9 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.os.Build
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
@@ -25,19 +24,16 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Fond vivant de la page web (style.css : #bg, #glow, #grain, #tint) porte sur TV.
+ * Fond vivant de la page web (style.css : #bg, #glow, #grain, #tint) porte sur TV faible.
  *
- * Couches, de bas en haut :
- *  1. base #060608 ;
- *  2. pochette floutee (reduite a 96 px, flou boite x3 ~ gaussien, remontee a 320 px et
- *     re-lissee, saturation 1.4 / luminosite 0.5 cuites une fois) etiree a 124 % de l'ecran,
- *     avec le "pan" 60 s (scale 1.20 -> 1.32, translation -2 % / -2.2 %) ;
- *  3. gradient-mesh : 6 taches radiales (palette) sur 3 calques qui derivent / tournent /
- *     respirent sur 15 s / 17 s / 21 s en alternate ease-in-out, fusion SCREEN ;
- *  4. grain filmique (bruit 256x256 tuile, fusion OVERLAY, alpha ~0.045) ;
- *  5. voile : degrade vertical rgba(6,6,8,.30 -> .66) + vignette radiale -> rgba(0,0,0,.6).
+ * Architecture (GPU MediaTek = tres peu de fill rate) :
+ *  - toute la scene (base, pochette floue + pan 60 s, 6 taches du gradient-mesh en fusion
+ *    SCREEN, voile + vignette) est rendue en LOGICIEL dans une petite bitmap ARGB
+ *    (~192x108, 1/10 de l'ecran), au plus 20 fois par seconde (un vsync sur trois) ;
+ *  - onDraw ne fait que DEUX passes plein ecran sur le canvas materiel : la petite bitmap
+ *    etiree en bilineaire (la basse resolution donne le flou gratuitement), puis le grain
+ *    (BitmapShader REPEAT, fusion normale, alpha ~0.05). Pas de calque materiel.
  *
- * 30 ips max (une invalidation tous les deux vsync), uniquement actif + attache + visible.
  * Tous les setters sont a appeler depuis le thread principal.
  */
 class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
@@ -46,8 +42,10 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
     private companion object {
         const val FADE_MS = 1100f           // fondu pochette + palette
         const val SHADER_REBUILD_MS = 50L   // cadence max de reconstruction des shaders
+        const val RENDER_EVERY = 3          // 1 rendu offscreen tous les 3 vsync (~20 ips)
+        const val OFF_W = 192               // largeur de la scene offscreen
         const val COVER_SMALL = 96          // grand cote apres reduction
-        const val COVER_UP = 320            // grand cote de la texture finale
+        const val COVER_UP = 192            // grand cote de la texture finale
         const val GRAIN_SIZE = 256
         const val BASE = 0xFF060608.toInt()
 
@@ -85,6 +83,7 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
     private var animMs = 0L               // horloge d'animation (figee quand inactif)
     private var lastFrameNanos = -1L
     private var frameIndex = 0
+    private var sceneDirty = true         // un setter a change la scene depuis le dernier rendu
 
     private val frameCb = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -94,10 +93,20 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
             }
             lastFrameNanos = frameTimeNanos
             frameIndex++
-            if ((frameIndex and 1) == 0) invalidate()   // ~30 ips sur un ecran 60 Hz
+            if (frameIndex % RENDER_EVERY == 0 || sceneDirty) {
+                renderScene(animMs)
+                invalidate()
+            }
             choreographer.postFrameCallback(this)
         }
     }
+
+    // ---------------- Scene offscreen ----------------
+    private var scene: Bitmap? = null
+    private var sceneCanvas: Canvas? = null
+    private val sceneSrc = Rect()
+    private val sceneDst = Rect()
+    private val scenePaint = Paint().apply { isFilterBitmap = true; isDither = true }
 
     // ---------------- Palette ----------------
     private val curPal = DEFAULT_PALETTE.copyOf()
@@ -113,28 +122,24 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
     private val coverPaint = Paint().apply { isFilterBitmap = true; isDither = true }
     private val coverDst = RectF()
 
-    // ---------------- Peintures ----------------
+    // ---------------- Peintures de la scene (canvas logiciel) ----------------
     private val blobPaints = Array(6) {
-        Paint().apply {
-            isDither = true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) blendMode = BlendMode.SCREEN
-            else xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-        }
+        Paint().apply { isDither = true; xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN) }
     }
-    private val grainPaint = Paint().apply {
-        alpha = 12   // 0.045 * 255
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) blendMode = BlendMode.OVERLAY
-        else xfermode = PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
-    }
+    private val tintPaint = Paint().apply { isDither = true }
+    private val vignettePaint = Paint().apply { isDither = true }
+
+    // ---------------- Grain (canvas materiel, fusion normale) ----------------
+    private val grainPaint = Paint().apply { alpha = 13 }   // ~0.05
     private val grainBitmap: Bitmap = makeGrain()
     private val grainShader = BitmapShader(grainBitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     private val grainMatrix = Matrix()
     private val grainRnd = Random()
-    private val tintPaint = Paint().apply { isDither = true }
-    private val vignettePaint = Paint().apply { isDither = true }
+    private var drawCount = 0
 
     init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        setLayerType(LAYER_TYPE_NONE, null)
+        setWillNotDraw(false)
         grainMatrix.setScale(1.5f, 1.5f)
         grainShader.setLocalMatrix(grainMatrix)
         grainPaint.shader = grainShader
@@ -153,17 +158,23 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
         toPal[0] = dom; toPal[1] = a1; toPal[2] = a2; toPal[3] = a3
         palFadeStart = animMs
         lastShaderMs = -1L
-        invalidate()
+        sceneDirty = true
+        if (!running) { renderScene(animMs); invalidate() }
     }
 
-    /** Nouvelle pochette (fondu ~1.1 s) ; null = attente, mesh seul. La bitmap n'est pas conservee. */
+    /**
+     * Nouvelle pochette (fondu ~1.1 s) ; null = attente, mesh seul. La bitmap n'est pas
+     * conservee ni recyclee. Si sa preparation echoue (memoire), la pochette courante est gardee.
+     */
     fun setCover(bitmap: Bitmap?) {
         val prepared = bitmap?.let { if (it.isRecycled) null else prepareCover(it) }
+        if (bitmap != null && prepared == null) return
         coverPrev?.recycle()
         coverPrev = coverCur
         coverCur = prepared
         coverFadeStart = animMs
-        invalidate()
+        sceneDirty = true
+        if (!running) { renderScene(animMs); invalidate() }
     }
 
     /** false = fige les animations (pause de l'activite), true = reprend sans a-coup. */
@@ -207,47 +218,68 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
-        tintPaint.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(),
-            Color.argb(77, 6, 6, 8), Color.argb(168, 6, 6, 8), Shader.TileMode.CLAMP
-        )
-        // Vignette unitaire : transparente jusqu'a 52 %, noire 0.6 au bord ; etiree a
-        // l'ellipse (0.72 W, 0.75 H) centree a 48 % -> les coins atteignent ~100 %.
-        vignettePaint.shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(153, 0, 0, 0)),
-            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
-        )
+        val ow = OFF_W
+        val oh = max(1, (OFF_W.toFloat() * h / w).roundToInt())
+        val old = scene
+        if (old == null || old.width != ow || old.height != oh) {
+            old?.recycle()
+            val bmp = try {
+                Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+            } catch (_: OutOfMemoryError) { null }
+            scene = bmp
+            sceneCanvas = bmp?.let { Canvas(it) }
+            sceneSrc.set(0, 0, ow, oh)
+            tintPaint.shader = LinearGradient(
+                0f, 0f, 0f, oh.toFloat(),
+                Color.argb(77, 6, 6, 8), Color.argb(168, 6, 6, 8), Shader.TileMode.CLAMP
+            )
+            // Vignette unitaire : transparente jusqu'a 52 %, noire 0.6 au bord ; etiree a
+            // ellipse 135 % x 125 % centree a 48 % : valeurs litterales du CSS (#tint).
+            vignettePaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(153, 0, 0, 0)),
+                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
+            )
+        }
+        sceneDst.set(0, 0, w, h)
+        renderScene(animMs)
     }
 
-    // ================= Dessin =================
+    // ================= Dessin materiel : 2 passes plein ecran =================
 
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val t = animMs
-
-        c.drawColor(BASE)
-        updatePalette(t)
-        drawCover(c, w, h, t)
-        drawMesh(c, w, h, t)
+        val bmp = scene ?: return
+        if (width <= 0 || height <= 0) return
+        c.drawBitmap(bmp, sceneSrc, sceneDst, scenePaint)
 
         // Grain : leger tremblement de la tuile un dessin sur trois.
-        if (frameIndex % 6 == 0) {
+        drawCount++
+        if (drawCount % 3 == 0) {
             grainMatrix.setScale(1.5f, 1.5f)
             grainMatrix.postTranslate(
                 grainRnd.nextInt(GRAIN_SIZE).toFloat(), grainRnd.nextInt(GRAIN_SIZE).toFloat()
             )
             grainShader.setLocalMatrix(grainMatrix)
         }
-        c.drawRect(0f, 0f, w, h, grainPaint)
+        c.drawRect(sceneDst, grainPaint)
+    }
 
-        // Voile
+    // ================= Rendu logiciel de la scene =================
+
+    private fun renderScene(t: Long) {
+        val c = sceneCanvas ?: return
+        val bmp = scene ?: return
+        val w = bmp.width.toFloat()
+        val h = bmp.height.toFloat()
+        sceneDirty = false
+        c.drawColor(BASE)
+        updatePalette(t)
+        drawCover(c, w, h, t)
+        drawMesh(c, w, h, t)
         c.drawRect(0f, 0f, w, h, tintPaint)
         c.save()
         c.translate(w * 0.5f, h * 0.48f)
-        c.scale(w * 0.72f, h * 0.75f)
+        c.scale(w * 1.35f, h * 1.25f)
         c.drawRect(-1f, -1f, 1f, 1f, vignettePaint)
         c.restore()
     }
@@ -372,35 +404,41 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
     // ================= Preparation des bitmaps =================
 
     /**
-     * Pochette -> texture floue 320 px : reduction 96 px, flou boite x3 (r=2, ~gaussien
-     * sigma 2.5 soit ~44 px a l'echelle ecran), remontee bilineaire a 320 px, flou r=4
-     * pour gommer les aretes bilineaires, puis saturation 1.4 et luminosite 0.5.
+     * Pochette -> texture floue 192 px : reduction 96 px, flou boite x3 (r=2, ~gaussien),
+     * remontee bilineaire a 192 px, flou r=2 pour gommer les aretes bilineaires, puis
+     * saturation 1.4 et luminosite 0.5. Retourne null en cas de probleme memoire/decodage.
      */
-    private fun prepareCover(src: Bitmap): Bitmap {
-        val longSide = max(src.width, src.height).coerceAtLeast(1)
-        val k = COVER_SMALL.toFloat() / longSide
-        val sw = max(1, (src.width * k).roundToInt())
-        val sh = max(1, (src.height * k).roundToInt())
-        val small = Bitmap.createScaledBitmap(src, sw, sh, true)
-        val px = IntArray(sw * sh)
-        small.getPixels(px, 0, sw, 0, 0, sw, sh)
-        if (small !== src) small.recycle()
-        val tmp = IntArray(sw * sh)
-        for (i in 0 until 3) boxBlur(px, tmp, sw, sh, 2)
-        val blurred = Bitmap.createBitmap(px, sw, sh, Bitmap.Config.ARGB_8888)
+    private fun prepareCover(src: Bitmap): Bitmap? {
+        return try {
+            val longSide = max(src.width, src.height).coerceAtLeast(1)
+            val k = COVER_SMALL.toFloat() / longSide
+            val sw = max(1, (src.width * k).roundToInt())
+            val sh = max(1, (src.height * k).roundToInt())
+            val small = Bitmap.createScaledBitmap(src, sw, sh, true)
+            val px = IntArray(sw * sh)
+            small.getPixels(px, 0, sw, 0, 0, sw, sh)
+            if (small !== src) small.recycle()
+            val tmp = IntArray(sw * sh)
+            for (i in 0 until 3) boxBlur(px, tmp, sw, sh, 2)
+            val blurred = Bitmap.createBitmap(px, sw, sh, Bitmap.Config.ARGB_8888)
 
-        val k2 = COVER_UP.toFloat() / max(sw, sh)
-        val uw = max(1, (sw * k2).roundToInt())
-        val uh = max(1, (sh * k2).roundToInt())
-        val up = Bitmap.createScaledBitmap(blurred, uw, uh, true)
-        if (up !== blurred) blurred.recycle()
-        val px2 = IntArray(uw * uh)
-        up.getPixels(px2, 0, uw, 0, 0, uw, uh)
-        up.recycle()
-        val tmp2 = IntArray(uw * uh)
-        boxBlur(px2, tmp2, uw, uh, 4)
-        grade(px2, 1.4f, 0.5f)
-        return Bitmap.createBitmap(px2, uw, uh, Bitmap.Config.ARGB_8888)
+            val k2 = COVER_UP.toFloat() / max(sw, sh)
+            val uw = max(1, (sw * k2).roundToInt())
+            val uh = max(1, (sh * k2).roundToInt())
+            val up = Bitmap.createScaledBitmap(blurred, uw, uh, true)
+            if (up !== blurred) blurred.recycle()
+            val px2 = IntArray(uw * uh)
+            up.getPixels(px2, 0, uw, 0, 0, uw, uh)
+            up.recycle()
+            val tmp2 = IntArray(uw * uh)
+            boxBlur(px2, tmp2, uw, uh, 2)
+            grade(px2, 1.4f, 0.5f)
+            Bitmap.createBitmap(px2, uw, uh, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Flou boite separable (bords repliques) ; resultat dans `px`, `tmp` = tampon. */
@@ -456,14 +494,19 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
         }
     }
 
-    /** Bruit gris 256x256 (gaussien autour de 128, contraste modere), tuile repetee. */
+    /**
+     * Grain 256x256 : chaque pixel est blanc ou noir (moitie/moitie) avec un alpha aleatoire.
+     * En fusion normale a ~5 %, cela eclaircit et assombrit a parts egales (pas de voile gris
+     * uniforme), ce qui imite l'effet `overlay` du CSS sans mode de fusion sur le GPU.
+     */
     private fun makeGrain(): Bitmap {
         val n = GRAIN_SIZE
         val px = IntArray(n * n)
         val rnd = Random(0x5EED)
         for (i in px.indices) {
-            val v = (128.0 + rnd.nextGaussian() * 48.0).roundToInt().coerceIn(0, 255)
-            px[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            val a = (rnd.nextGaussian() * 90.0).roundToInt().coerceIn(0, 255)
+            val lum = if (rnd.nextBoolean()) 0xFF else 0x00
+            px[i] = (a shl 24) or (lum shl 16) or (lum shl 8) or lum
         }
         return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
     }
