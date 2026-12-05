@@ -115,7 +115,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
                 return
             }
             if (HALF_RATE) {
-                skipVsync = !skipVsync
+                skipVsync = !Vsync.even(frameTimeNanos)
                 if (skipVsync) {
                     scheduleFrame()          // un vsync sur deux sans redessiner
                     return

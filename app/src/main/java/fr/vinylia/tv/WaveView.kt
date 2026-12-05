@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.View
 import android.view.animation.PathInterpolator
 
@@ -28,11 +29,11 @@ class WaveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nu
     private var c2 = Color.parseColor("#B98A5E")
     private var running = false
     private var t0 = 0L
-    private val frame = object : Runnable {
-        override fun run() {
+    private val frame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
-            invalidate()
-            postOnAnimation(this)
+            if (Vsync.even(frameTimeNanos)) invalidate()
+            Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
@@ -47,11 +48,11 @@ class WaveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nu
     fun setRunning(on: Boolean) {
         if (on == running) return
         running = on
-        if (on) { t0 = SystemClock.uptimeMillis(); postOnAnimation(frame) }
-        else { removeCallbacks(frame); invalidate() }
+        if (on) { t0 = SystemClock.uptimeMillis(); Choreographer.getInstance().postFrameCallback(frame) }
+        else { Choreographer.getInstance().removeFrameCallback(frame); invalidate() }
     }
 
-    override fun onDetachedFromWindow() { removeCallbacks(frame); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { Choreographer.getInstance().removeFrameCallback(frame); super.onDetachedFromWindow() }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = updateShader()
 

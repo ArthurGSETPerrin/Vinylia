@@ -11,8 +11,8 @@ android {
         applicationId = "fr.vinylia.tv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.3.6"
+        versionCode = 14
+        versionName = "0.3.7"
     }
 
     // Signature STABLE via les secrets GitHub (VINYLIA_KEYSTORE_B64 + VINYLIA_KEYSTORE_PASS),

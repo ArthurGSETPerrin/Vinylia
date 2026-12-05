@@ -42,7 +42,7 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
     private companion object {
         const val FADE_MS = 1100f           // fondu pochette + palette
         const val SHADER_REBUILD_MS = 50L   // cadence max de reconstruction des shaders
-        const val RENDER_EVERY = 3          // 1 rendu offscreen tous les 3 vsync (~20 ips)
+        const val RENDER_EVERY = 2          // rendu offscreen sur les vsync pairs (30 ips, cale sur DiscView)
         const val OFF_W = 192               // largeur de la scene offscreen
         const val COVER_SMALL = 96          // grand cote apres reduction
         const val COVER_UP = 192            // grand cote de la texture finale
@@ -93,7 +93,7 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
             }
             lastFrameNanos = frameTimeNanos
             frameIndex++
-            if (frameIndex % RENDER_EVERY == 0 || sceneDirty) {
+            if (Vsync.even(frameTimeNanos) || sceneDirty) {
                 renderScene(animMs)
                 invalidate()
             }
