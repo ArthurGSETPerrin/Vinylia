@@ -102,6 +102,9 @@ class MainActivity : Activity() {
     private var randomBusy = false
     // Anti burn-in du now-playing : derive lente + attenuation apres 45 min sans changement
     private var nowDrift: SlowDrift? = null
+    private var nowBreath: Breath? = null
+    private var idleBreath: Breath? = null
+    private val startNowBreath = Runnable { if (screen == Screen.NOW && now.visibility == View.VISIBLE) { if (nowBreath == null) nowBreath = Breath(listOf(stage to 0.015f), glow); nowBreath?.let { if (!it.running) it.start() } } }
     private val dimNow = Runnable {
         if (screen == Screen.NOW && now.visibility == View.VISIBLE) now.animate().alpha(0.78f).setDuration(2000).setInterpolator(easeCss)
     }
@@ -428,11 +431,11 @@ class MainActivity : Activity() {
         if (now.visibility == View.VISIBLE) {
             disc.setSpinning(true); wave.setRunning(true)
             if (facts.size > 1) { main.removeCallbacks(factCycler); main.postDelayed(factCycler, 9_000) }
-            nowDrift?.resume(); scheduleDim()
+            nowDrift?.resume(); nowBreath?.resume(); scheduleDim()
         }
         if (idle.visibility == View.VISIBLE) {
             wordmark.start()
-            idleDrift?.resume()
+            idleDrift?.resume(); idleBreath?.resume()
         }
     }
 
@@ -440,9 +443,9 @@ class MainActivity : Activity() {
         mesh.setActive(false)
         disc.setSpinning(false); wave.setRunning(false)
         wordmark.stop()
-        idleDrift?.pause()
+        idleDrift?.pause(); idleBreath?.pause()
         main.removeCallbacks(factCycler)
-        nowDrift?.pause(); main.removeCallbacks(dimNow)
+        nowDrift?.pause(); nowBreath?.pause(); main.removeCallbacks(dimNow); main.removeCallbacks(startNowBreath)
         super.onPause()
     }
 
@@ -698,6 +701,7 @@ class MainActivity : Activity() {
         now.alpha = 0f
         now.animate().alpha(1f).setDuration(650).setInterpolator(easeCss)
         startNowDrift()
+        main.removeCallbacks(startNowBreath); nowBreath?.stop(); main.postDelayed(startNowBreath, 1200)
 
         val discSize = if (disc.width > 0) disc.width.toFloat() else art * 1.14f
         disc.alpha = 0f; disc.translationX = -0.14f * discSize
@@ -915,10 +919,13 @@ class MainActivity : Activity() {
         if (scrW == 0f) return
         idleDrift?.let { if (it.running) return; it.resume(); return }
         idleDrift = SlowDrift(idle, 0.7f * vw, 0.9f * vh, main).also { it.start() }
+        if (idleBreath == null) idleBreath = Breath(listOf(wordmark to 0.012f))
+        idleBreath?.let { if (!it.running) it.start() }
     }
 
     private fun stopIdleAnimations() {
         idleDrift?.stop(); idleDrift = null
+        idleBreath?.stop()
     }
 
     // ---------- Now-playing : derive ±0.6vw / ±0.8vh sur 120 s + attenuation a 0.78 apres 45 min ----------
@@ -932,6 +939,7 @@ class MainActivity : Activity() {
 
     private fun stopNowDrift() {
         nowDrift?.stop(); nowDrift = null
+        main.removeCallbacks(startNowBreath); nowBreath?.stop()
         main.removeCallbacks(dimNow)
     }
 
