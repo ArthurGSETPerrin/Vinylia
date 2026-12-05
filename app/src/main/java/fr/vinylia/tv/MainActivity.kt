@@ -101,8 +101,7 @@ class MainActivity : Activity() {
     private lateinit var updater: UpdateChecker
     private var randomBusy = false
     // Anti burn-in du now-playing : derive lente + attenuation apres 45 min sans changement
-    private var nowDriftX: ObjectAnimator? = null
-    private var nowDriftY: ObjectAnimator? = null
+    private var nowDrift: SlowDrift? = null
     private val dimNow = Runnable {
         if (screen == Screen.NOW && now.visibility == View.VISIBLE) now.animate().alpha(0.78f).setDuration(2000).setInterpolator(easeCss)
     }
@@ -146,8 +145,7 @@ class MainActivity : Activity() {
     private val factCycler = object : Runnable {
         override fun run() { showNextFact(); main.postDelayed(this, 9_000) }
     }
-    private var idleDriftX: ObjectAnimator? = null
-    private var idleDriftY: ObjectAnimator? = null
+    private var idleDrift: SlowDrift? = null
     private val glowDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -430,11 +428,11 @@ class MainActivity : Activity() {
         if (now.visibility == View.VISIBLE) {
             disc.setSpinning(true); wave.setRunning(true)
             if (facts.size > 1) { main.removeCallbacks(factCycler); main.postDelayed(factCycler, 9_000) }
-            nowDriftX?.resume(); nowDriftY?.resume(); scheduleDim()
+            nowDrift?.resume(); scheduleDim()
         }
         if (idle.visibility == View.VISIBLE) {
             wordmark.start()
-            idleDriftX?.resume(); idleDriftY?.resume()
+            idleDrift?.resume()
         }
     }
 
@@ -442,9 +440,9 @@ class MainActivity : Activity() {
         mesh.setActive(false)
         disc.setSpinning(false); wave.setRunning(false)
         wordmark.stop()
-        idleDriftX?.pause(); idleDriftY?.pause()
+        idleDrift?.pause()
         main.removeCallbacks(factCycler)
-        nowDriftX?.pause(); nowDriftY?.pause(); main.removeCallbacks(dimNow)
+        nowDrift?.pause(); main.removeCallbacks(dimNow)
         super.onPause()
     }
 
@@ -915,44 +913,25 @@ class MainActivity : Activity() {
 
     private fun startIdleAnimations() {
         if (scrW == 0f) return
-        if (idleDriftX?.isStarted == true) { idleDriftX?.resume(); idleDriftY?.resume(); return }
-        val dx = 0.7f * vw; val dy = 0.9f * vh
-        idleDriftX = ObjectAnimator.ofFloat(idle, View.TRANSLATION_X, -dx, dx).apply {
-            duration = 120_000; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator(); start()
-        }
-        idleDriftY = ObjectAnimator.ofFloat(idle, View.TRANSLATION_Y, -dy, dy).apply {
-            duration = 120_000; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator(); start()
-        }
+        idleDrift?.let { if (it.running) return; it.resume(); return }
+        idleDrift = SlowDrift(idle, 0.7f * vw, 0.9f * vh, main).also { it.start() }
     }
 
     private fun stopIdleAnimations() {
-        idleDriftX?.cancel(); idleDriftY?.cancel()
-        idleDriftX = null; idleDriftY = null
+        idleDrift?.stop(); idleDrift = null
     }
 
     // ---------- Now-playing : derive ±0.6vw / ±0.8vh sur 120 s + attenuation a 0.78 apres 45 min ----------
 
     private fun startNowDrift() {
         if (scrW == 0f) return
-        if (nowDriftX?.isStarted == true) { nowDriftX?.resume(); nowDriftY?.resume(); return }
-        val dx = 0.6f * vw; val dy = 0.8f * vh
-        nowDriftX = ObjectAnimator.ofFloat(now, View.TRANSLATION_X, -dx, dx).apply {
-            duration = 120_000; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator(); start()
-        }
-        nowDriftY = ObjectAnimator.ofFloat(now, View.TRANSLATION_Y, -dy, dy).apply {
-            duration = 120_000; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator(); start()
-        }
+        nowDrift?.let { if (!it.running) it.resume(); scheduleDim(); return }
+        nowDrift = SlowDrift(now, 0.6f * vw, 0.8f * vh, main).also { it.start() }
         scheduleDim()
     }
 
     private fun stopNowDrift() {
-        nowDriftX?.cancel(); nowDriftY?.cancel()
-        nowDriftX = null; nowDriftY = null
-        now.translationX = 0f; now.translationY = 0f
+        nowDrift?.stop(); nowDrift = null
         main.removeCallbacks(dimNow)
     }
 
