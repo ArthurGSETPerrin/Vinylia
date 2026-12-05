@@ -102,6 +102,9 @@ class MainActivity : Activity() {
     private var randomBusy = false
     // Anti burn-in du now-playing : derive lente + attenuation apres 45 min sans changement
     private var nowDrift: SlowDrift? = null
+    // Derive anti burn-in desactivee : la translation sous-pixel fait vibrer les textes a l oeil nu,
+    // et la dalle est un LCD (pas de burn-in). Restent la respiration et l attenuation apres 45 min.
+    private val DRIFT = false
     private var nowBreath: Breath? = null
     private var idleBreath: Breath? = null
     private val startNowBreath = Runnable { if (screen == Screen.NOW && now.visibility == View.VISIBLE) { if (nowBreath == null) nowBreath = Breath(listOf(stage to 0.015f), glow); nowBreath?.let { if (!it.running) it.start() } } }
@@ -918,7 +921,7 @@ class MainActivity : Activity() {
     private fun startIdleAnimations() {
         if (scrW == 0f) return
         idleDrift?.let { if (it.running) return; it.resume(); return }
-        idleDrift = SlowDrift(idle, 0.7f * vw, 0.9f * vh, main).also { it.start() }
+        if (DRIFT) idleDrift = SlowDrift(idle, 0.7f * vw, 0.9f * vh, main).also { it.start() }
         if (idleBreath == null) idleBreath = Breath(listOf(wordmark to 0.012f))
         idleBreath?.let { if (!it.running) it.start() }
     }
@@ -933,7 +936,7 @@ class MainActivity : Activity() {
     private fun startNowDrift() {
         if (scrW == 0f) return
         nowDrift?.let { if (!it.running) it.resume(); scheduleDim(); return }
-        nowDrift = SlowDrift(now, 0.6f * vw, 0.8f * vh, main).also { it.start() }
+        if (DRIFT) nowDrift = SlowDrift(now, 0.6f * vw, 0.8f * vh, main).also { it.start() }
         scheduleDim()
     }
 
