@@ -69,6 +69,17 @@ object Api {
         } catch (_: Exception) {}
     }
 
+    /** Retour a l ecran d attente cote serveur (POST /api/stop) : le serveur diffuse "idle" sur /events. */
+    fun stop(server: String) {
+        try {
+            (URL(server.trimEnd('/') + "/api/stop").openConnection() as HttpURLConnection).run {
+                requestMethod = "POST"; connectTimeout = 8_000; readTimeout = 15_000
+                responseCode
+                disconnect()
+            }
+        } catch (_: Exception) {}
+    }
+
     /** Les horodatages en secondes (< 1e12) sont ramenes en millisecondes. */
     fun normTs(ts: Long): Long = if (ts in 1..999_999_999_999L) ts * 1000 else ts
 }

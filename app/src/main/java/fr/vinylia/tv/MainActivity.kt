@@ -416,6 +416,12 @@ class MainActivity : Activity() {
         }
 
         if (code == KeyEvent.KEYCODE_BACK && overlayOpen) { if (up) closeOverlay(); return true }
+        // Retour pendant la lecture : on revient a l accueil (tuiles) en arretant la lecture cote
+        // serveur (lampe comprise) ; le serveur diffuse "idle" et l ecran suit. Retour sur l accueil = quitte.
+        if (code == KeyEvent.KEYCODE_BACK && screen == Screen.NOW) {
+            if (up) { val url = serverUrl; io.execute { Api.stop(url) }; showIdle() }
+            return true
+        }
 
         if (screen == Screen.WALL && down && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             wall.move(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
