@@ -33,7 +33,7 @@ jobs:
       - name: Keystore
         env:
           KS: ${{ secrets.VINYLIA_KEYSTORE_B64 }}
-        run: if [ -n "$KS" ]; then echo "$KS" | base64 -d > app/vinylia-release.jks; echo "keystore OK"; else echo "pas de secret : signature debug"; fi| base64 -d > app/vinylia-release.jks
+        run: if [ -n "$KS" ]; then echo "$KS" | base64 -d > app/vinylia-release.jks; echo "keystore OK"; else echo "pas de secret : signature debug"; fi
 
       - name: Build
         env:
