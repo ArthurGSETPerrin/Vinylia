@@ -72,6 +72,8 @@ class MainActivity : Activity() {
     private lateinit var disc: DiscView
     private lateinit var glow: View
     private lateinit var sleeve: View
+    private lateinit var sleeveShadow: View
+    private var sleeveShadowBmp: Bitmap? = null
     private lateinit var cover: ImageView
     private lateinit var sheen: View
     private lateinit var info: LinearLayout
@@ -159,6 +161,7 @@ class MainActivity : Activity() {
         wordmark = findViewById(R.id.wordmark); rule = findViewById(R.id.rule); tagline = findViewById(R.id.tagline)
         now = findViewById(R.id.now); stage = findViewById(R.id.stage); reflection = findViewById(R.id.reflection)
         disc = findViewById(R.id.disc); glow = findViewById(R.id.glow); sleeve = findViewById(R.id.sleeve)
+        sleeveShadow = findViewById(R.id.sleeve_shadow)
         cover = findViewById(R.id.cover); sheen = findViewById(R.id.sheen)
         info = findViewById(R.id.info); eyebrow = findViewById(R.id.eyebrow)
         year = findViewById(R.id.year); dot = findViewById(R.id.dot); genre = findViewById(R.id.genre)
@@ -283,7 +286,8 @@ class MainActivity : Activity() {
 
         sleeve.layoutParams = (sleeve.layoutParams as FrameLayout.LayoutParams).apply { width = art; height = art }
         sleeve.outlineProvider = roundOutline(round); sleeve.clipToOutline = true
-        sleeve.elevation = 4 * vh                      // box-shadow 0 4vh 9vh rgba(0,0,0,.6)
+        sleeve.elevation = 0f                          // pas d'ombre materielle (recalculee a chaque image) :
+        layoutSleeveShadow(round)                      // ombre statique pre-rendue, box-shadow 0 4vh 9vh rgba(0,0,0,.6)
         sheen.background = ShapeDrawable(RectShape()).apply {
             shaderFactory = object : ShapeDrawable.ShaderFactory() {
                 override fun resize(sw: Int, sh: Int): Shader = LinearGradient(0f, 0f, sw.toFloat(), sh.toFloat(),
@@ -342,6 +346,37 @@ class MainActivity : Activity() {
     private fun lineSpacingExtra(paint: TextPaint, em: Float): Float {
         val fm = paint.fontMetrics
         return em * paint.textSize - (fm.descent - fm.ascent)
+    }
+
+    /**
+     * Ombre de la pochette rendue UNE fois dans une bitmap au 1/4 (rect arrondi + BlurMaskFilter),
+     * etiree par la vue : zero cout par image, contrairement a l'elevation materielle.
+     */
+    private fun layoutSleeveShadow(radius: Float) {
+        val blur = 9 * vh                               // rayon de flou CSS
+        val pad = (blur * 1.2f).roundToInt()            // marge pour la diffusion
+        val size = art + 2 * pad
+        sleeveShadow.layoutParams = (sleeveShadow.layoutParams as FrameLayout.LayoutParams).apply {
+            width = size; height = size
+            leftMargin = -pad; topMargin = -pad + (4 * vh).roundToInt()   // decalage 4vh vers le bas
+        }
+        val q = 4f                                      // 1/4 de resolution
+        val bw = (size / q).roundToInt().coerceAtLeast(8)
+        sleeveShadow.background = null; sleeveShadowBmp?.recycle()
+        val bmp = try { Bitmap.createBitmap(bw, bw, Bitmap.Config.ARGB_8888) } catch (_: Throwable) { null }   // ~200 Ko
+        sleeveShadowBmp = bmp
+        if (bmp == null) { sleeveShadow.background = null; return }
+        val c = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            maskFilter = android.graphics.BlurMaskFilter((blur / q) * 0.55f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        val inset = pad / q
+        c.drawRoundRect(inset, inset, bw - inset, bw - inset, radius / q, radius / q, p)
+        sleeveShadow.background = android.graphics.drawable.BitmapDrawable(resources, bmp).apply {
+            isFilterBitmap = true
+            alpha = 153                                 // rgba(0,0,0,.6)
+        }
     }
 
     private fun roundOutline(radius: Float) = object : ViewOutlineProvider() {
@@ -590,15 +625,18 @@ class MainActivity : Activity() {
         val coverUrl = serverUrl.trimEnd('/') + coverPath
         if (coverPath.isNotBlank() && coverUrl != currentCover) {
             val seq = ++coverSeq
+            // Comme sur le web (img.onload -> swap) : l'ancienne pochette reste affichee pendant le
+            // telechargement, puis chaque vue recoit la nouvelle bitmap, ce qui lache l'ancienne
+            // reference au meme instant (deux pochettes HD ne coexistent que le temps du swap).
             io.execute {
                 val bmp = Images.fetch(coverUrl, 1080, Bitmap.Config.ARGB_8888) ?: return@execute
                 val refl = Images.reflection(bmp, 0.26f)          // null si la memoire manque
                 main.post {
                     if (seq != coverSeq || isDestroyed) { bmp.recycle(); refl?.recycle(); return@post }
                     currentCover = coverUrl
-                    cover.setImageBitmap(bmp)
-                    cover.animate().alpha(1f).setDuration(800).setInterpolator(easeCss)
-                    if (refl != null) reflection.setImageBitmap(refl)
+                    cover.setImageBitmap(bmp)                     // remplace (et libere) l'ancienne
+                    if (cover.alpha < 1f) cover.animate().alpha(1f).setDuration(800).setInterpolator(easeCss)
+                    if (refl != null) reflection.setImageBitmap(refl) else reflection.setImageDrawable(null)
                     disc.setCover(bmp)
                     // Fond floute = couche optionnelle : s'il manque de memoire, on la saute.
                     try { mesh.setCover(bmp) } catch (_: Throwable) { try { mesh.setCover(null) } catch (_: Throwable) {} }
@@ -633,7 +671,7 @@ class MainActivity : Activity() {
         disc.alpha = 0f; disc.translationX = -0.14f * discSize
         disc.animate().alpha(1f).translationX(0f).setDuration(1100).setInterpolator(easeEnter).withLayer()
 
-        for (v in arrayOf(sleeve, glow)) {
+        for (v in arrayOf(sleeve, sleeveShadow, glow)) {
             v.alpha = 0f; v.translationY = 2 * vh; v.scaleX = 0.95f; v.scaleY = 0.95f
             v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(900).setInterpolator(easeEnter).withLayer()
         }
@@ -697,6 +735,8 @@ class MainActivity : Activity() {
             disc.setPictureDisc(have, ox, oy, sc)
             return
         }
+        currentDisc = null; currentDiscBmp = null
+        disc.setPictureDisc(null, 0f, 0f, 1f)           // l'ancien picture disc part avant le telechargement
         val seq = ++discSeq
         io.execute {
             val bmp = Images.fetch(url, 1080, Bitmap.Config.ARGB_8888) ?: return@execute

@@ -7,15 +7,18 @@ import android.widget.ImageView
 import java.util.concurrent.Executor
 
 /**
- * Vignettes de pochettes (300 px, RGB_565 ~ 180 Ko) en cache LRU (~40 entrees, ~7 Mo).
+ * Vignettes de pochettes (220 px, RGB_565 ~ 95 Ko) en cache LRU (24 entrees, ~2,3 Mo).
  * `load` ne pose la bitmap que si l'ImageView attend toujours la meme URL (tag).
  */
 class CoverCache(private val io: Executor, private val main: Handler) {
 
-    private val cache = LruCache<String, Bitmap>(40)
+    private val cache = LruCache<String, Bitmap>(24)
     private val pending = HashSet<String>()
 
     fun get(url: String): Bitmap? = cache.get(url)
+
+    /** Vide le cache (a la fermeture des ecrans grille / mur : on rend la memoire a la TV). */
+    fun evictAll() { cache.evictAll() }
 
     fun load(url: String, target: ImageView) {
         target.tag = url
@@ -24,7 +27,7 @@ class CoverCache(private val io: Executor, private val main: Handler) {
         target.setImageDrawable(null)
         if (!pending.add(url)) return            // deja en cours : la cible sera servie par le post
         io.execute {
-            val bmp = Images.fetch(url, 300, Bitmap.Config.RGB_565)
+            val bmp = Images.fetch(url, 220, Bitmap.Config.RGB_565)
             main.post {
                 pending.remove(url)
                 if (bmp == null) return@post

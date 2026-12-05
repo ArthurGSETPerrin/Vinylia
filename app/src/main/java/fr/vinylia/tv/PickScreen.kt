@@ -80,14 +80,19 @@ class PickScreen(
         overlay.animate().alpha(1f).setDuration(250).setInterpolator(ease)
         if (albums.isEmpty()) { empty.text = activity.getString(R.string.pick_loading); empty.visibility = View.VISIBLE }
         pendingFocus = true
-        focusFirst()
+        if (albums.isNotEmpty()) build()                // grille reconstruite (liberee a la fermeture)
         refresh()
     }
 
+    /** Ferme ET libere : les ~500 vues de la grille et toutes les vignettes partent ; seule la liste reste. */
     fun hide() {
         overlay.animate().cancel()
         overlay.visibility = View.GONE
         pendingFocus = false
+        for (c in cells) { c.thumb.setImageDrawable(null); c.thumb.tag = null }
+        grid.removeAllViews(); cells.clear()
+        builtKey = ""
+        cache.evictAll()
     }
 
     /** Recharge la collection (on garde l'ancienne liste pendant la requete). */

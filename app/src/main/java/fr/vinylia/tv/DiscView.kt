@@ -37,6 +37,8 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         const val HOLE = 0.045f             // trou central = 4.5% du diametre
         const val REF_DIAMETER = 930f       // diametre "1080p" de reference pour les epaisseurs en px
         const val PIC_MAX = 800             // taille max (px) du bitmap picture disc qui tourne
+        const val LABEL_MAX = 360           // taille max (px) du bitmap etiquette (etire au blit)
+        const val HALF_RATE = true          // rotation rendue un vsync sur deux (30 fps)
         val VINYL_DEFAULT: Int = Color.rgb(0x0B, 0x0B, 0x0E)
         val DOM_DEFAULT: Int = Color.rgb(0x14, 0x14, 0x16)
         val HOLE_COLOR: Int = Color.rgb(0x06, 0x06, 0x08)
@@ -85,7 +87,10 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     }
     /** Masque radial des stries (applique sur tout le bitmap, donc en drawRect). */
     private val dstInMode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-    private val picDst = RectF()
+    /** Rectangle du disque dans la vue : cible des blits etires (picture disc, stries demi-resolution). */
+    private val discDst = RectF()
+    /** Rectangle de l'etiquette dans la vue : cible du blit etire du bitmap etiquette (<= LABEL_MAX px). */
+    private val labelDst = RectF()
     /** Reflet haut-gauche FIXE, dessine par-dessus les stries qui tournent (shader prepare hors frame). */
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -100,12 +105,21 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private var angle = 0.0
     private var lastFrameNanos = 0L
     private var frameScheduled = false
+    /** true = on saute ce vsync (rendu a 30 fps : 2.4 deg par image a 5 s/tour, assez fluide). */
+    private var skipVsync = false
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             frameScheduled = false
             if (!spinning || !isAttachedToWindow) {
                 lastFrameNanos = 0L
                 return
+            }
+            if (HALF_RATE) {
+                skipVsync = !skipVsync
+                if (skipVsync) {
+                    scheduleFrame()          // un vsync sur deux sans redessiner
+                    return
+                }
             }
             if (lastFrameNanos != 0L) {
                 val dtMs = (frameTimeNanos - lastFrameNanos) / 1_000_000.0
@@ -118,7 +132,9 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     }
 
     init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        // Pas de calque materiel : le contenu change a chaque image, un calque serait re-rendu
+        // PUIS recomposite (double remplissage). On dessine directement dans la fenetre.
+        setLayerType(LAYER_TYPE_NONE, null)
     }
 
     // =====================================================================
@@ -228,7 +244,9 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         cx = w / 2f
         cy = h / 2f
         shadowDst.set(0f, 0f, w.toFloat(), h.toFloat())
-        picDst.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        discDst.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        val lr = labelDiameter / 2f
+        labelDst.set(cx - lr, cy - lr, cx + lr, cy + lr)
         updateSheen()
     }
 
@@ -261,7 +279,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             // Picture disc : tout le disque tourne.
             canvas.save()
             canvas.rotate(a, cx, cy)
-            canvas.drawBitmap(pic, null, picDst, bmpPaint)   // bitmap <= PIC_MAX px, etire au diametre
+            canvas.drawBitmap(pic, null, discDst, bmpPaint)  // bitmap <= PIC_MAX px, etire au diametre
             canvas.restore()
         } else {
             // 1. corps fixe (fond + sillons concentriques + vignette + bord)
@@ -269,11 +287,8 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             // 2. stries radiales + etiquette : tournent ensemble, meme angle
             canvas.save()
             canvas.rotate(a, cx, cy)
-            streaksBmp?.let { canvas.drawBitmap(it, cx - radius, cy - radius, bmpPaint) }
-            labelBmp?.let {
-                val lr = it.width / 2f
-                canvas.drawBitmap(it, cx - lr, cy - lr, bmpPaint)
-            }
+            streaksBmp?.let { canvas.drawBitmap(it, null, discDst, bmpPaint) }   // demi-resolution, etire x2
+            labelBmp?.let { canvas.drawBitmap(it, null, labelDst, bmpPaint) }    // <= LABEL_MAX px, etire
             canvas.restore()
             // 3. reflet fixe en haut a gauche, par-dessus les stries (eclairage realiste)
             if (sheenPaint.shader != null) canvas.drawCircle(cx, cy, radius, sheenPaint)
@@ -426,7 +441,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
      * Hors du cercle : transparent.
      */
     private fun buildStreaks(): Bitmap? {
-        val d = diameter
+        val d = max(2, diameter / 2)                  // demi-resolution (motif doux), etire x2 au blit
         val bmp = newBitmap(d, d) ?: return null
         val c = Canvas(bmp)
         val r = d / 2f
@@ -492,13 +507,18 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         return bmp
     }
 
-    /** Etiquette (tourne) : pochette center-crop + vignette + anneau 1px + trou central. */
+    /**
+     * Etiquette (tourne) : pochette center-crop + vignette + anneau 1px + trou central.
+     * Rendue a LABEL_MAX px maximum et etiree au blit (labelDst) ; les epaisseurs et le trou
+     * sont exprimes dans l'echelle du bitmap (facteur k).
+     */
     private fun buildLabel(): Bitmap? {
-        val l = labelDiameter
+        val l = min(labelDiameter, LABEL_MAX)
         val bmp = newBitmap(l, l) ?: return null
         val c = Canvas(bmp)
         val r = l / 2f
-        val p1 = px1()
+        val k = l.toFloat() / labelDiameter            // echelle bitmap / vue (<= 1)
+        val p1 = max(1f, px1() * k)
 
         fill.color = dominant
         c.drawCircle(r, r, r, fill)
@@ -527,7 +547,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         stroke.color = Color.argb(41, 255, 255, 255)
         c.drawCircle(r, r, r - p1 / 2f, stroke)
 
-        drawHole(c, r, r, diameter.toFloat(), p1)
+        drawHole(c, r, r, diameter * k, p1)
         shaderPaint.shader = null
         return bmp
     }

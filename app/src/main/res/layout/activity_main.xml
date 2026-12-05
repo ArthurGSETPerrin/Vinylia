@@ -154,6 +154,12 @@
                 android:layout_width="0dp"
                 android:layout_height="0dp" />
 
+            <!-- Ombre statique de la pochette (box-shadow 0 4vh 9vh rgba(0,0,0,.6)), pre-rendue une fois -->
+            <View
+                android:id="@+id/sleeve_shadow"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+
             <!-- Halo colore de la pochette (box-shadow en couleur dominante) -->
             <View
                 android:id="@+id/glow"

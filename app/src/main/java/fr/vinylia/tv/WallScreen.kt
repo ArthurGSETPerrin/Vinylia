@@ -83,9 +83,14 @@ class WallScreen(
         }
     }
 
+    /** Ferme ET libere les pochettes du casier (reconstruit au prochain show()). */
     fun hide() {
         overlay.animate().cancel()
         overlay.visibility = View.GONE
+        for (v in views) { v.animate().cancel(); v.setImageDrawable(null); v.tag = null }
+        items.removeAllViews(); views.clear()
+        list = emptyList()
+        cache.evictAll()
     }
 
     /** Fleches gauche / droite. */
