@@ -105,6 +105,7 @@ class MainActivity : Activity() {
     private val overlayOpen get() = screen == Screen.PICK || screen == Screen.WALL
     // Appui long sur OK (reglages), gere dans dispatchKeyEvent pour marcher meme quand une vue a le focus
     private var okLongFired = false
+    private var wrapConsumedDown = false   // DPAD haut/bas consomme par le bouclage de la grille : on avale aussi le relachement
     private val okLongPress = Runnable { okLongFired = true; currentFocus?.isPressed = false; showSettings() }
 
     // Tailles ecran (px) calculees au premier layout
@@ -421,6 +422,12 @@ class MainActivity : Activity() {
         if (code == KeyEvent.KEYCODE_BACK && screen == Screen.NOW) {
             if (up) { val url = serverUrl; io.execute { Api.stop(url) }; showIdle() }
             return true
+        }
+
+        // Grille « Choisir » : bouclage haut/bas entre la premiere et la derniere rangee.
+        if (screen == Screen.PICK && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (down && pick.wrapVertical(code == KeyEvent.KEYCODE_DPAD_DOWN)) { wrapConsumedDown = true; return true }
+            if (up && wrapConsumedDown) { wrapConsumedDown = false; return true }
         }
 
         if (screen == Screen.WALL && down && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {

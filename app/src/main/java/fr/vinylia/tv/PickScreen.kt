@@ -118,7 +118,7 @@ class PickScreen(
         builtKey = key
         grid.removeAllViews(); cells.clear()
 
-        val cols = 6
+        val cols = COLS
         val cellW = (13 * vw).roundToInt()
         val gapX = max(0f, ((90 * vw) - cols * cellW) / (cols - 1)).roundToInt()
         val gapY = (3 * vh).roundToInt()
@@ -211,10 +211,39 @@ class PickScreen(
         }
     }
 
+    /**
+     * Bouclage vertical : HAUT sur la premiere rangee -> meme colonne de la derniere rangee
+     * (ou sa derniere cellule si elle est plus courte) ; BAS sur la derniere rangee -> meme
+     * colonne de la premiere. Retourne false si on n'est pas sur un bord (navigation normale).
+     * Gere a la main : la ScrollView refuse un saut de focus au-dela d'un ecran (arrowScroll).
+     */
+    fun wrapVertical(down: Boolean): Boolean {
+        if (cells.isEmpty() || !isShowing) return false
+        val cur = cells.indexOfFirst { it.view.isFocused }
+        if (cur < 0) return false
+        val cols = COLS
+        val n = cells.size
+        val lastRowStart = ((n - 1) / cols) * cols
+        val col = cur % cols
+        val target: Int = when {
+            down && cur >= lastRowStart -> col                                   // derniere rangee -> premiere
+            !down && cur < cols -> minOf(lastRowStart + col, n - 1)             // premiere rangee -> derniere
+            else -> return false
+        }
+        val v = cells[target].view
+        // Defilement instantane vers le bon bout de la grille, puis focus (la ScrollView ajuste le reste).
+        scroll.scrollTo(0, if (down) 0 else grid.height)
+        v.requestFocus()
+        loadVisible()
+        return true
+    }
+
     private fun focusFirst() {
         val first = cells.firstOrNull()?.view ?: return
         pendingFocus = false
         scroll.scrollTo(0, 0)
         first.requestFocus()
     }
+
+    private companion object { const val COLS = 6 }
 }

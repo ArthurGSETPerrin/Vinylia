@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
@@ -17,6 +18,7 @@ import android.view.Choreographer
 import android.view.View
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 
 /**
  * Le disque vinyle, fidele au rendu web (.disc / .disc .label / .disc.clear / .disc.picture).
@@ -65,6 +67,8 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private var bodyBmp: Bitmap? = null
     private var labelBmp: Bitmap? = null
     private var picBmp: Bitmap? = null
+    /** Stries radiales asymetriques (tournent avec l'etiquette) : depend seulement de la taille. */
+    private var streaksBmp: Bitmap? = null
     private var shadowDirty = true
     private var bodyDirty = true
     private var labelDirty = true
@@ -79,7 +83,17 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private val atopPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
     }
+    /** Masque radial des stries (applique sur tout le bitmap, donc en drawRect). */
+    private val dstInMode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     private val picDst = RectF()
+    /** Reflet haut-gauche FIXE, dessine par-dessus les stries qui tournent (shader prepare hors frame). */
+    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.BUTT
+    }
+    private val wedgePath = Path()
+    private val wedgeRect = RectF()
     private val matrix = Matrix()
 
     // ---- rotation ----
@@ -141,6 +155,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         vinyl = c
         this.clear = clear
         bodyDirty = true
+        updateSheen()
         invalidate()
     }
 
@@ -214,6 +229,20 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         cy = h / 2f
         shadowDst.set(0f, 0f, w.toFloat(), h.toFloat())
         picDst.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        updateSheen()
+    }
+
+    /** Reflet : blanc 20% (28% en clear) a 34%/26% du disque -> 0 a 42%, en coordonnees vue. */
+    private fun updateSheen() {
+        if (diameter < 4) {
+            sheenPaint.shader = null
+            return
+        }
+        val d = diameter.toFloat()
+        sheenPaint.shader = RadialGradient(
+            cx - radius + d * 0.34f, cy - radius + d * 0.26f, d * 0.42f,
+            Color.argb(if (clear) 71 else 51, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
+        )
     }
 
     // =====================================================================
@@ -235,14 +264,19 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             canvas.drawBitmap(pic, null, picDst, bmpPaint)   // bitmap <= PIC_MAX px, etire au diametre
             canvas.restore()
         } else {
+            // 1. corps fixe (fond + sillons concentriques + vignette + bord)
             bodyBmp?.let { canvas.drawBitmap(it, cx - radius, cy - radius, bmpPaint) }
+            // 2. stries radiales + etiquette : tournent ensemble, meme angle
+            canvas.save()
+            canvas.rotate(a, cx, cy)
+            streaksBmp?.let { canvas.drawBitmap(it, cx - radius, cy - radius, bmpPaint) }
             labelBmp?.let {
                 val lr = it.width / 2f
-                canvas.save()
-                canvas.rotate(a, cx, cy)
                 canvas.drawBitmap(it, cx - lr, cy - lr, bmpPaint)
-                canvas.restore()
             }
+            canvas.restore()
+            // 3. reflet fixe en haut a gauche, par-dessus les stries (eclairage realiste)
+            if (sheenPaint.shader != null) canvas.drawCircle(cx, cy, radius, sheenPaint)
         }
     }
 
@@ -275,6 +309,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
                 labelBmp = buildLabel()
                 labelDirty = false
             }
+            if (streaksBmp == null) streaksBmp = buildStreaks()
         }
     }
 
@@ -283,6 +318,7 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         bodyBmp?.recycle(); bodyBmp = null
         labelBmp?.recycle(); labelBmp = null
         picBmp?.recycle(); picBmp = null
+        streaksBmp?.recycle(); streaksBmp = null
         shadowDirty = true
         bodyDirty = true
         labelDirty = true
@@ -355,12 +391,8 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             )
             c.drawCircle(r, r, r, shaderPaint)
         }
-        // Reflet haut-gauche : blanc 20% (28% en clear) a 34%/26% -> 0 a 42%
-        shaderPaint.shader = RadialGradient(
-            d * 0.34f, d * 0.26f, d * 0.42f,
-            Color.argb(if (clear) 71 else 51, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
-        )
-        c.drawCircle(r, r, r, shaderPaint)
+        // (le reflet haut-gauche n'est PAS dans ce bitmap : il est dessine par-dessus les stries
+        //  qui tournent, voir sheenPaint / onDraw)
         // Vignette interieure (inset 0 0 6vh rgba(0,0,0,.5) ; .25 en clear)
         shaderPaint.shader = RadialGradient(
             r, r, r,
@@ -381,6 +413,81 @@ class DiscView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         stroke.color = Color.argb(56, 0, 0, 0)
         c.drawCircle(r, r, lr + ring / 2f, stroke)
 
+        shaderPaint.shader = null
+        return bmp
+    }
+
+    /**
+     * Stries radiales asymetriques (tournent avec l'etiquette) pour rendre la rotation du corps
+     * perceptible : ~60 fines stries (0.6-2.5 deg) alternant blanc/noir tres faibles, a des angles
+     * pseudo-aleatoires deterministes (Random seede), bords doux (triple passe), plus 3 larges
+     * "balayages" lumineux (14-22 deg, blanc 14) comme le reflet anisotrope d'un vrai disque.
+     * Intensite : nulle au bord de l'etiquette, max vers 65% du rayon, nulle au bord (masque DST_IN).
+     * Hors du cercle : transparent.
+     */
+    private fun buildStreaks(): Bitmap? {
+        val d = diameter
+        val bmp = newBitmap(d, d) ?: return null
+        val c = Canvas(bmp)
+        val r = d / 2f
+        val rnd = Random(0x56494E59)                 // "VINY" : stable d'un lancement a l'autre
+        val inner = r * 0.36f                         // juste sous le bord de l'etiquette (38%)
+        val outer = r
+        val midR = r * 0.68f
+        val degToPx = (Math.PI / 180.0 * midR).toFloat()
+
+        // Larges balayages lumineux (secteurs), bords adoucis par 3 secteurs imbriques
+        wedgeRect.set(0f, 0f, d.toFloat(), d.toFloat())
+        fill.style = Paint.Style.FILL
+        for (i in 0 until 3) {
+            val start = rnd.nextFloat() * 360f
+            val sweep = 14f + rnd.nextFloat() * 8f
+            for (pass in 0 until 3) {
+                val shrink = pass * 2f
+                fill.color = Color.argb(5, 255, 255, 255)          // 3 x ~5 = ~14 au coeur
+                wedgePath.reset()
+                wedgePath.moveTo(r, r)
+                wedgePath.arcTo(wedgeRect, start + shrink, sweep - 2f * shrink, false)
+                wedgePath.close()
+                c.drawPath(wedgePath, fill)
+            }
+        }
+
+        // Fines stries : lignes radiales, triple passe (large/faible -> fine/forte) = bord doux
+        val count = 60
+        for (i in 0 until count) {
+            val ang = Math.toRadians((rnd.nextFloat() * 360f).toDouble())
+            val widthDeg = 0.6f + rnd.nextFloat() * 1.9f
+            val w = max(1f, widthDeg * degToPx)
+            val white = i % 2 == 0
+            val alpha = if (white) 10 + rnd.nextInt(13) else 12 + rnd.nextInt(17)
+            val cosA = Math.cos(ang).toFloat()
+            val sinA = Math.sin(ang).toFloat()
+            val x0 = r + cosA * inner
+            val y0 = r + sinA * inner
+            val x1 = r + cosA * outer
+            val y1 = r + sinA * outer
+            val lum = if (white) 255 else 0
+            streakPaint.strokeWidth = w * 2.2f
+            streakPaint.color = Color.argb(alpha / 4, lum, lum, lum)
+            c.drawLine(x0, y0, x1, y1, streakPaint)
+            streakPaint.strokeWidth = w * 1.5f
+            streakPaint.color = Color.argb(alpha / 3, lum, lum, lum)
+            c.drawLine(x0, y0, x1, y1, streakPaint)
+            streakPaint.strokeWidth = w
+            streakPaint.color = Color.argb(alpha / 2, lum, lum, lum)
+            c.drawLine(x0, y0, x1, y1, streakPaint)
+        }
+
+        // Masque radial (DST_IN sur TOUT le bitmap) : 0 sous l'etiquette, max a ~65%, 0 au bord
+        shaderPaint.shader = RadialGradient(
+            r, r, r,
+            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.38f, 0.55f, 0.82f, 1f), Shader.TileMode.CLAMP
+        )
+        shaderPaint.xfermode = dstInMode
+        c.drawRect(0f, 0f, d.toFloat(), d.toFloat(), shaderPaint)
+        shaderPaint.xfermode = null
         shaderPaint.shader = null
         return bmp
     }
