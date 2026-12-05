@@ -1,14 +1,4 @@
-# Compile l'APK Vinylia TV sur GitHub (gratuit) : a chaque push sur main,      # Cle de signature stable, stockee dans les secrets du depot (jamais dans le code).
-      - name: Keystore
-        if: ${{ env.KS != '' }}
-        env:
-          KS: ${{ secrets.VINYLIA_KEYSTORE_B64 }}
-        run: echo "$KS" | base64 -d > app/vinylia-release.jks
-
-      - name: Build
-        env:
-          VINYLIA_KEYSTORE_PASS: ${{ secrets.VINYLIA_KEYSTORE_PASS }}
-        run: |
+# Compile l'APK Vinylia TV sur GitHub (gratuit) : a chaque push sur main,
 # l'APK est disponible dans l'onglet Actions (artefact) ; a chaque tag v*,
 # il est attache a une Release -> installable depuis la TV avec l'appli
 # "Downloader" en pointant sur l'URL de la release.
@@ -38,7 +28,17 @@ jobs:
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
+      # Cle de signature STABLE, stockee dans les secrets du depot (jamais dans
+      # le code) : sans elle, repli sur la cle debug (voir app/build.gradle.kts).
+      - name: Keystore
+        if: ${{ secrets.VINYLIA_KEYSTORE_B64 != '' }}
+        env:
+          KS: ${{ secrets.VINYLIA_KEYSTORE_B64 }}
+        run: echo "$KS" | base64 -d > app/vinylia-release.jks
+
       - name: Build
+        env:
+          VINYLIA_KEYSTORE_PASS: ${{ secrets.VINYLIA_KEYSTORE_PASS }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --console=plain
