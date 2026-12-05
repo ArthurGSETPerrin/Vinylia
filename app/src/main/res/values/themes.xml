@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Vinylia" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#07070A</item>
+        <item name="android:colorBackground">#07070A</item>
+        <item name="android:textColor">#F5F1EA</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

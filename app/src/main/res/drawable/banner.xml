@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0B0A0F" android:pathData="M0,0h320v180H0z" />
+    <path android:fillColor="#161519" android:pathData="M78,90m-56,0a56,56 0,1 1,112 0a56,56 0,1 1,-112 0" />
+    <path android:strokeColor="#2A2930" android:strokeWidth="1" android:fillColor="#00000000" android:pathData="M78,90m-48,0a48,48 0,1 1,96 0a48,48 0,1 1,-96 0" />
+    <path android:strokeColor="#2A2930" android:strokeWidth="1" android:fillColor="#00000000" android:pathData="M78,90m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+    <path android:strokeColor="#2A2930" android:strokeWidth="1" android:fillColor="#00000000" android:pathData="M78,90m-32,0a32,32 0,1 1,64 0a32,32 0,1 1,-64 0" />
+    <path android:fillColor="#B98A5E" android:pathData="M78,90m-19,0a19,19 0,1 1,38 0a19,19 0,1 1,-38 0" />
+    <path android:fillColor="#0B0A0F" android:pathData="M78,90m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+    <!-- VINYLIA en lettres batons (pas de police dans un vector) -->
+    <group android:translateX="150" android:translateY="72">
+        <path android:strokeColor="#F5F1EA" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
+            android:pathData="M0,0 L8,34 L16,0  M26,0 V34  M36,34 V0 L54,34 V0  M62,0 L72,17 L82,0 M72,17 V34  M92,0 V34 H108  M118,0 V34  M126,34 L136,0 L146,34 M130,22 H142" />
+    </group>
+</vector>

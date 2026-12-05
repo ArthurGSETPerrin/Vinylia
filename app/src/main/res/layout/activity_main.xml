@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Memes proportions que la page web : tout en % de l'ecran via les guides. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#07070A"
+    android:keepScreenOn="true">
+
+    <!-- Fond : pochette "floutee" (bitmap 24x24 etire) + voile -->
+    <ImageView
+        android:id="@+id/bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:alpha="0" />
+    <View
+        android:id="@+id/tint"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Ecran d'attente -->
+    <LinearLayout
+        android:id="@+id/idle"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:gravity="center">
+        <TextView
+            android:id="@+id/wordmark"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/wordmark"
+            android:textStyle="bold"
+            android:fontFamily="sans-serif-black"
+            android:textColor="#F5F1EA"
+            android:alpha="0.94" />
+        <TextView
+            android:id="@+id/tagline"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/tagline"
+            android:fontFamily="sans-serif-light"
+            android:textColor="#8FF5F1EA" />
+    </LinearLayout>
+
+    <!-- Now playing -->
+    <LinearLayout
+        android:id="@+id/now"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:visibility="gone">
+
+        <!-- Scene : disque derriere, pochette devant -->
+        <FrameLayout
+            android:id="@+id/stage"
+            android:layout_width="0dp"
+            android:layout_height="0dp">
+            <fr.vinylia.tv.DiscView
+                android:id="@+id/disc"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+            <ImageView
+                android:id="@+id/cover"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:scaleType="centerCrop"
+                android:elevation="24dp"
+                android:alpha="0" />
+        </FrameLayout>
+
+        <Space android:id="@+id/gap" android:layout_width="0dp" android:layout_height="1dp" />
+
+        <!-- Fiche -->
+        <LinearLayout
+            android:id="@+id/info"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/eyebrow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:textColor="#8FF5F1EA"
+                android:textAllCaps="true" />
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-black"
+                android:textColor="#F5F1EA"
+                android:maxLines="3"
+                android:ellipsize="end" />
+            <TextView
+                android:id="@+id/artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-light"
+                android:textColor="#D1F5F1EA"
+                android:maxLines="2"
+                android:ellipsize="end" />
+            <LinearLayout
+                android:id="@+id/pills"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+            <fr.vinylia.tv.WaveView
+                android:id="@+id/wave"
+                android:layout_width="wrap_content"
+                android:layout_height="0dp" />
+            <TextView
+                android:id="@+id/fact"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif"
+                android:textColor="#B8F5F1EA"
+                android:maxLines="3"
+                android:ellipsize="end"
+                android:alpha="0" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Message d'etat (recherche / non reconnu / hors ligne) -->
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center"
+        android:textColor="#8FF5F1EA"
+        android:alpha="0" />
+</FrameLayout>

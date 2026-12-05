@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Vinylia</string>
+    <string name="wordmark">VINYLIA</string>
+    <string name="tagline">Pose un vinyle   ·   appuie sur le bouton Action</string>
+    <string name="searching">◍  Recherche du vinyle…</string>
+    <string name="notfound">Vinyle non reconnu</string>
+    <string name="offline">Serveur injoignable — nouvelle tentative…</string>
+    <string name="settings_title">Adresse du serveur Vinylia</string>
+    <string name="settings_hint">http://192.168.1.115:3000</string>
+    <string name="settings_ok">Enregistrer</string>
+    <string name="settings_help">Appuie sur Menu (ou appui long OK) pour changer l\'adresse</string>
+</resources>

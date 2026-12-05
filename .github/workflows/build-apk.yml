@@ -1,0 +1,51 @@
+# Compile l'APK Vinylia TV sur GitHub (gratuit) : a chaque push sur main,
+# l'APK est disponible dans l'onglet Actions (artefact) ; a chaque tag v*,
+# il est attache a une Release -> installable depuis la TV avec l'appli
+# "Downloader" en pointant sur l'URL de la release.
+name: build-apk
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --console=plain
+          cp app/build/outputs/apk/release/app-release.apk vinylia-tv.apk
+          sha256sum vinylia-tv.apk > vinylia-tv.apk.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vinylia-tv.apk
+          path: |
+            vinylia-tv.apk
+            vinylia-tv.apk.sha256
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            vinylia-tv.apk
+            vinylia-tv.apk.sha256
