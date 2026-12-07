@@ -12,6 +12,7 @@ import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.StateListDrawable
@@ -189,7 +190,7 @@ class MainActivity : Activity() {
         cache = CoverCache(io, main)
         history = HistoryStore(prefs)
         pick = PickScreen(this, findViewById(R.id.pick), io, main, cache, easeCss, { serverUrl }) { id -> pickAlbum(id) }
-        wall = WallScreen(this, findViewById(R.id.wall), io, main, cache, easeCss, { serverUrl }, history) { id -> pickAlbum(id) }
+        wall = WallScreen(this, findViewById(R.id.wall), io, main, cache, easeCss, { serverUrl }, history, { col, bmp -> wallTint(col, bmp) }) { id -> pickAlbum(id) }
         setupTile(tilePick) { openPick() }
         setupTile(tileWall) { openWall() }
         tileRandom = findViewById(R.id.tile_random); updatePill = findViewById(R.id.update_pill)
@@ -727,6 +728,24 @@ class MainActivity : Activity() {
 
     // ---------- Palette (setPalette de app.js) ----------
 
+    private var curPalette = intArrayOf(Color.parseColor("#2A2730"), Color.parseColor("#3A3550"), Color.parseColor("#6D5B7E"), Color.parseColor("#B98A5E"))
+
+    /** Mur d'ecoute : le fond prend la couleur de la pochette selectionnee ; null = retour a la palette courante. */
+    private fun wallTint(col: Int?, bmp: Bitmap?) {
+        if (col == null) {
+            mesh.setPalette(curPalette[0], intArrayOf(curPalette[1], curPalette[2], curPalette[3]))
+            val cur = if (now.visibility == View.VISIBLE && curId != null) (cover.drawable as? BitmapDrawable)?.bitmap else null
+            try { mesh.setCover(cur) } catch (_: Throwable) {}
+            return
+        }
+        val hsv = FloatArray(3); Color.colorToHSV(col, hsv)
+        val dark = FloatArray(3).also { it[0] = hsv[0]; it[1] = hsv[1]; it[2] = (hsv[2] * 0.55f).coerceAtLeast(0.12f) }
+        val light = FloatArray(3).also { it[0] = hsv[0]; it[1] = (hsv[1] * 0.7f); it[2] = (hsv[2] * 1.25f).coerceAtMost(0.85f) }
+        mesh.setPalette(col, intArrayOf(Color.HSVToColor(dark), col, Color.HSVToColor(light)))
+        try { mesh.setCover(bmp) } catch (_: Throwable) {}
+    }
+
+
     private fun setPalette(p: JSONObject?) {
         if (p == null) return
         val dom = parseColor(p.str("dominant"), "#2A2730")
@@ -739,6 +758,7 @@ class MainActivity : Activity() {
 
     private fun applyPalette(dom: Int, a1: Int, a2: Int, a3: Int) {
         paletteA3 = a3
+        curPalette = intArrayOf(dom, a1, a2, a3)
         mesh.setPalette(dom, intArrayOf(a1, a2, a3))
         disc.setDominant(dom)
         wave.setColors(a2, a3)

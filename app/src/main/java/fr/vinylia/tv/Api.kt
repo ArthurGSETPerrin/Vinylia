@@ -85,12 +85,16 @@ object Api {
 }
 
 /**
- * Historique local des ecoutes (SharedPreferences "vinylia", cle "history") :
- * tableau JSON de {id, title, artist, cover, ts}, plus recent en premier, 30 max, deduplique par id.
+ * Historique local des ecoutes (SharedPreferences "vinylia", cle "history") : journal JSON de
+ * {id, title, artist, cover, ts}, plus recent en premier, 400 entrees max, TOUTES les ecoutes
+ * (un meme album re-pose dans le quart d'heure ne compte qu'une fois).
  */
 class HistoryStore(private val prefs: SharedPreferences) {
 
-    fun list(limit: Int = 30): List<Played> {
+    class Stats(val total: Int, val albums: Int, val topArtist: String, val topArtistCount: Int, val week: Int, val streak: Int)
+
+    /** Journal brut, plus recent en premier. */
+    fun list(limit: Int = MAX): List<Played> {
         val arr = try { JSONArray(prefs.getString(KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val out = ArrayList<Played>(minOf(limit, arr.length()))
         for (i in 0 until arr.length()) {
@@ -103,19 +107,59 @@ class HistoryStore(private val prefs: SharedPreferences) {
         return out
     }
 
+    /** Les `n` derniers albums distincts (derniere ecoute de chacun), plus recent en premier. */
+    fun recentAlbums(n: Int): List<Played> {
+        val seen = HashSet<String>()
+        val out = ArrayList<Played>(n)
+        for (p in list()) { if (seen.add(p.id)) { out.add(p); if (out.size >= n) break } }
+        return out
+    }
+
+    fun count(id: String): Int = list().count { it.id == id }
+
+    fun stats(): Stats {
+        val all = list()
+        val byArtist = HashMap<String, Int>()
+        for (p in all) if (p.artist.isNotBlank()) byArtist[p.artist] = (byArtist[p.artist] ?: 0) + 1
+        val top = byArtist.maxByOrNull { it.value }
+        val now = System.currentTimeMillis()
+        val week = all.count { now - it.ts < 7 * 24 * 3600_000L }
+        // Serie : jours consecutifs avec au moins une ecoute, en remontant depuis aujourd'hui (ou hier).
+        val days = HashSet<Long>()
+        for (p in all) if (p.ts > 0) days.add(dayIndex(p.ts))
+        var d = dayIndex(now)
+        if (!days.contains(d)) d -= 1
+        var streak = 0
+        while (days.contains(d)) { streak++; d -= 1 }
+        return Stats(all.size, all.map { it.id }.toSet().size, top?.key ?: "", top?.value ?: 0, week, streak)
+    }
+
     fun add(p: Played) {
-        val rest = list(MAX).filter { it.id != p.id }.take(MAX - 1)
+        val cur = list()
+        val last = cur.firstOrNull()
         val arr = JSONArray()
-        arr.put(toJson(p))
-        for (r in rest) arr.put(toJson(r))
+        if (last != null && last.id == p.id && p.ts - last.ts < REPLAY_MS) {
+            // Meme album re-pose dans le quart d'heure : on rafraichit l'horodatage sans compter une ecoute.
+            arr.put(toJson(p))
+            for (r in cur.drop(1)) arr.put(toJson(r))
+        } else {
+            arr.put(toJson(p))
+            for (r in cur.take(MAX - 1)) arr.put(toJson(r))
+        }
         prefs.edit().putString(KEY, arr.toString()).apply()
     }
 
     private fun toJson(p: Played) = JSONObject()
         .put("id", p.id).put("title", p.title).put("artist", p.artist).put("cover", p.cover).put("ts", p.ts)
 
+    private fun dayIndex(ts: Long): Long {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = ts }
+        return (ts + c.get(java.util.Calendar.ZONE_OFFSET) + c.get(java.util.Calendar.DST_OFFSET)) / (24 * 3600_000L)
+    }
+
     private companion object {
         const val KEY = "history"
-        const val MAX = 30
+        const val MAX = 400
+        const val REPLAY_MS = 15 * 60_000L
     }
 }

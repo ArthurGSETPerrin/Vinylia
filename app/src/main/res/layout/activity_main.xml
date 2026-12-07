@@ -432,10 +432,11 @@
         android:id="@+id/wall"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#D9060608"
+        android:background="#59060608"
         android:clipChildren="false"
         android:visibility="gone">
 
+        <!-- Carrousel : une carte par album (FrameLayout image + liseré + pastille) -->
         <FrameLayout
             android:id="@+id/wall_items"
             android:layout_width="match_parent"
@@ -443,11 +444,31 @@
             android:clipChildren="false"
             android:clipToPadding="false" />
 
+        <TextView
+            android:id="@+id/wall_eyebrow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:fontFamily="@font/space_grotesk"
+            android:includeFontPadding="false"
+            android:textAllCaps="true"
+            android:textColor="#9EF6F2EA" />
+
+        <TextView
+            android:id="@+id/wall_stats"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:fontFamily="@font/space_grotesk"
+            android:includeFontPadding="false"
+            android:textAllCaps="true"
+            android:textColor="#6BF6F2EA" />
+
         <LinearLayout
             android:id="@+id/wall_meta"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|center_horizontal"
+            android:layout_gravity="bottom|center_horizontal"
             android:gravity="center_horizontal"
             android:orientation="vertical">
             <TextView
@@ -464,7 +485,7 @@
                 android:id="@+id/wall_artist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:alpha="0.82"
+                android:alpha="0.78"
                 android:ellipsize="end"
                 android:fontFamily="@font/fraunces_italic"
                 android:gravity="center"
@@ -478,8 +499,25 @@
                 android:fontFamily="@font/space_grotesk"
                 android:includeFontPadding="false"
                 android:textAllCaps="true"
-                android:textColor="#8FF6F2EA" />
+                android:textColor="#8CF6F2EA" />
+            <LinearLayout
+                android:id="@+id/wall_dots"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="horizontal" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/wall_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:fontFamily="@font/space_grotesk"
+            android:includeFontPadding="false"
+            android:text="@string/wall_hint"
+            android:textAllCaps="true"
+            android:textColor="#59F6F2EA" />
 
         <TextView
             android:id="@+id/wall_empty"

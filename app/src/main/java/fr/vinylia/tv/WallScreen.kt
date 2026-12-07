@@ -1,26 +1,35 @@
 package fr.vinylia.tv
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.animation.Interpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Calendar
 import java.util.concurrent.Executor
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /**
- * Ecran « Mur d'ecoute » : les 7 dernieres ecoutes en casier, l'album selectionne au
- * centre en grand, les autres plus petits et plus sombres avec la distance.
- * Source : GET /api/history?limit=7 si disponible, sinon l'historique local.
+ * Ecran « Mur d'ecoute » : carrousel des 7 derniers albums distincts (facon tableau de bord
+ * Xbox) : la selection au centre en grand avec lisere, halo et pastille « 7x », les voisines
+ * plus petites et assombries avec la distance ; glissade de 650 ms. Le fond (mesh) prend la
+ * couleur de la pochette selectionnee via `onTint`. Une ligne de stats discrete en haut a droite.
+ * Source : l'historique local complet (HistoryStore).
  */
 class WallScreen(
     private val activity: Activity,
@@ -31,41 +40,57 @@ class WallScreen(
     private val ease: Interpolator,
     private val server: () -> String,
     private val local: HistoryStore,
+    private val onTint: (Int?, Bitmap?) -> Unit,
     private val onPick: (String) -> Unit
 ) {
     private val items: FrameLayout = overlay.findViewById(R.id.wall_items)
+    private val eyebrow: TextView = overlay.findViewById(R.id.wall_eyebrow)
+    private val statsTv: TextView = overlay.findViewById(R.id.wall_stats)
     private val meta: View = overlay.findViewById(R.id.wall_meta)
     private val title: TextView = overlay.findViewById(R.id.wall_title)
     private val artist: TextView = overlay.findViewById(R.id.wall_artist)
     private val whenTv: TextView = overlay.findViewById(R.id.wall_when)
+    private val dots: LinearLayout = overlay.findViewById(R.id.wall_dots)
+    private val hint: TextView = overlay.findViewById(R.id.wall_hint)
     private val empty: TextView = overlay.findViewById(R.id.wall_empty)
+
+    private val slide: Interpolator = PathInterpolator(0.2f, 0.7f, 0.2f, 1f)
 
     private var vw = 0f; private var vh = 0f; private var px = 1f
     private var list: List<Played> = emptyList()
-    private val views = ArrayList<ImageView>()
+    private var counts: Map<String, Int> = emptyMap()
+    private val cards = ArrayList<Card>()
     private var sel = 0
-    private var loadSeq = 0
+    private var tintSeq = 0
+
+    private class Card(val root: FrameLayout, val image: ImageView, val frame: View, val badge: TextView)
 
     val isShowing get() = overlay.visibility == View.VISIBLE
 
     init {
-        title.setFontVariationSettings("'wght' 600, 'opsz' 48")
+        title.setFontVariationSettings("'wght' 600, 'opsz' 72")
         artist.setFontVariationSettings("'wght' 400, 'opsz' 30")
-        whenTv.setFontVariationSettings("'wght' 500")
+        for (t in arrayOf(eyebrow, statsTv, whenTv, hint)) t.setFontVariationSettings("'wght' 500")
         empty.setFontVariationSettings("'wght' 400")
     }
 
     fun layout(vw: Float, vh: Float, cssPx: Float) {
         this.vw = vw; this.vh = vh; this.px = cssPx
-        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 2.4f * vw)
-        artist.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.4f * vw)
-        whenTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.9f * vw); whenTv.letterSpacing = 0.2f
+        eyebrow.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.15f * vw); eyebrow.letterSpacing = 0.22f
+        statsTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.95f * vw); statsTv.letterSpacing = 0.2f
+        for (t in arrayOf(eyebrow, statsTv)) (t.layoutParams as FrameLayout.LayoutParams).apply {
+            topMargin = (5.5f * vh).roundToInt(); marginStart = (5 * vw).roundToInt(); marginEnd = (5 * vw).roundToInt()
+        }
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 3.4f * vw)
+        artist.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.7f * vw)
+        whenTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1f * vw); whenTv.letterSpacing = 0.2f
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.85f * vw); hint.letterSpacing = 0.18f
         empty.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.2f * vw); empty.letterSpacing = 0.1f
-        val lp = meta.layoutParams as FrameLayout.LayoutParams
-        lp.topMargin = (50 * vh + 15 * vh + 4 * vh).roundToInt()
-        lp.width = (60 * vw).roundToInt()
-        (artist.layoutParams as android.view.ViewGroup.MarginLayoutParams).topMargin = (0.8f * vh).roundToInt()
-        (whenTv.layoutParams as android.view.ViewGroup.MarginLayoutParams).topMargin = (1.6f * vh).roundToInt()
+        (meta.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = (4.2f * vh).roundToInt(); width = (70 * vw).roundToInt() }
+        (artist.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (0.8f * vh).roundToInt()
+        (whenTv.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (1.8f * vh).roundToInt()
+        (dots.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (2.4f * vh).roundToInt()
+        (hint.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = (4 * vh).roundToInt(); marginEnd = (5 * vw).roundToInt() }
         if (list.isNotEmpty()) { rebuild(); place(false) }
     }
 
@@ -73,24 +98,23 @@ class WallScreen(
         overlay.visibility = View.VISIBLE
         overlay.alpha = 0f
         overlay.animate().alpha(1f).setDuration(250).setInterpolator(ease)
-        setList(local.list(7))
-        val seq = ++loadSeq
-        val url = server()
-        io.execute {
-            val remote = Api.history(url, 7)
-            if (remote == null) return@execute
-            main.post { if (seq == loadSeq && isShowing && !activity.isDestroyed) setList(remote) }
-        }
+        val all = local.list()
+        counts = all.groupingBy { it.id }.eachCount()
+        setList(local.recentAlbums(7))
+        showStats()
     }
 
-    /** Ferme ET libere les pochettes du casier (reconstruit au prochain show()). */
+    /** Ferme ET libere les pochettes (reconstruit au prochain show()) ; le fond reprend sa palette. */
     fun hide() {
+        if (overlay.visibility == View.GONE) return
         overlay.animate().cancel()
         overlay.visibility = View.GONE
-        for (v in views) { v.animate().cancel(); v.setImageDrawable(null); v.tag = null }
-        items.removeAllViews(); views.clear()
+        for (c in cards) { c.root.animate().cancel(); c.image.setImageDrawable(null); c.image.tag = null }
+        items.removeAllViews(); cards.clear()
         list = emptyList()
+        tintSeq++
         cache.evictAll()
+        onTint(null, null)
     }
 
     /** Fleches gauche / droite. */
@@ -101,6 +125,7 @@ class WallScreen(
         sel = n
         place(true)
         showMeta(true)
+        tintFromSelection()
     }
 
     fun pickCurrent() {
@@ -109,22 +134,36 @@ class WallScreen(
     }
 
     private fun setList(l: List<Played>) {
-        val same = l.size == list.size && l.indices.all { l[it].id == list[it].id }
         list = l
-        if (!same) { sel = 0; rebuild() }
+        sel = 0
+        rebuild()
         empty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         meta.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+        hint.visibility = meta.visibility
+        eyebrow.text = activity.getString(R.string.wall_eyebrow, list.size)
         place(false)
         showMeta(false)
+        tintFromSelection()
+    }
+
+    private fun showStats() {
+        val s = local.stats()
+        if (s.total == 0) { statsTv.text = ""; return }
+        val plays = if (s.total == 1) activity.getString(R.string.wall_plays_one) else activity.getString(R.string.wall_plays_n, s.total)
+        val albums = if (s.albums == 1) activity.getString(R.string.wall_stats_album) else activity.getString(R.string.wall_stats_albums, s.albums)
+        statsTv.text = if (s.topArtist.isBlank()) "$plays  ·  $albums"
+        else activity.getString(R.string.wall_stats, plays, albums, s.topArtist, s.week)
     }
 
     private fun rebuild() {
-        items.removeAllViews(); views.clear()
+        items.removeAllViews(); cards.clear()
+        dots.removeAllViews()
         if (vw == 0f) return
-        val size = (30 * vh).roundToInt()
-        val radius = 10f * px
+        val size = (46 * vh).roundToInt()               // taille de la carte selectionnee ; les autres par echelle
+        val radius = 14f * px
         val base = server().trimEnd('/')
         for (p in list) {
+            val root = FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
             val iv = ImageView(activity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setBackgroundColor(Color.parseColor("#141416"))
@@ -134,48 +173,134 @@ class WallScreen(
                 clipToOutline = true
                 elevation = 3 * vh
             }
-            items.addView(iv, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-            views.add(iv)
+            root.addView(iv, FrameLayout.LayoutParams(size, size))
+            // Lisere blanc fin de la selection
+            val frame = View(activity).apply {
+                background = GradientDrawable().apply { cornerRadius = radius; setColor(0); setStroke(max(2, (1.5f * px).roundToInt()), 0x40FFFFFF) }
+                alpha = 0f; elevation = 3 * vh + 1
+            }
+            root.addView(frame, FrameLayout.LayoutParams(size, size))
+            // Pastille « 7x » (ecoutes de cet album)
+            val n = counts[p.id] ?: 1
+            val badge = TextView(activity).apply {
+                text = "${n}×"
+                setTextColor(Color.parseColor("#1A1410"))
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.95f * vw)
+                typeface = activity.resources.getFont(R.font.space_grotesk)
+                setFontVariationSettings("'wght' 700")
+                includeFontPadding = false; gravity = Gravity.CENTER; letterSpacing = 0.04f
+                val h = (2.2f * vw).roundToInt()
+                minWidth = h; minimumWidth = h
+                setPadding((0.7f * vw).roundToInt(), 0, (0.7f * vw).roundToInt(), 0)
+                background = GradientDrawable().apply { cornerRadius = 999f; setColor(Color.parseColor("#B98A5E")) }
+                elevation = 3 * vh + 2
+                alpha = 0f; scaleX = 0.6f; scaleY = 0.6f
+            }
+            root.addView(badge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (2.2f * vw).roundToInt(), Gravity.TOP or Gravity.END).apply {
+                topMargin = (-0.6f * vw).roundToInt(); marginEnd = (-0.6f * vw).roundToInt()
+            })
+            // Centre du carrousel a 46 % de la hauteur (comme la maquette)
+            items.addView(root, FrameLayout.LayoutParams(size, size, Gravity.CENTER).apply { bottomMargin = (8 * vh).roundToInt() })
+            cards.add(Card(root, iv, frame, badge))
             if (p.cover.isNotBlank()) cache.load(base + p.cover, iv)
+            dots.addView(View(activity).apply {
+                background = GradientDrawable().apply { cornerRadius = 999f; setColor(0x40F6F2EA) }
+            }, LinearLayout.LayoutParams((0.45f * vw).roundToInt(), (0.45f * vw).roundToInt()).apply { marginStart = (0.25f * vw).roundToInt(); marginEnd = (0.25f * vw).roundToInt() })
         }
     }
 
-    /** Position / echelle / opacite de chaque item selon sa distance a la selection. */
+    /** Position / echelle / opacite de chaque carte selon sa distance a la selection (650 ms). */
     private fun place(animated: Boolean) {
         if (vw == 0f) return
-        val big = 30 * vh
-        for ((i, v) in views.withIndex()) {
+        for ((i, c) in cards.withIndex()) {
             val d = i - sel
             val ad = abs(d)
-            val s = when (ad) { 0 -> 1f; 1 -> 0.72f; else -> 0.6f }
-            val a = when (ad) { 0 -> 1f; 1 -> 0.55f; 2, 3 -> 0.35f; else -> 0f }
-            var x = 0f
-            if (ad >= 1) x += big / 2f + big * 0.72f / 2f + 2 * vw
-            if (ad >= 2) x += big * 0.72f / 2f + big * 0.6f / 2f + 1.5f * vw
-            if (ad >= 3) x += (ad - 2) * (big * 0.6f + 1.5f * vw)
-            if (d < 0) x = -x
+            val x = (d * 36f + sign(d.toFloat()) * 12f) * vh
+            val s = if (ad == 0) 1f else max(0.5f, 0.74f - (ad - 1) * 0.12f) * 34f / 46f
+            val a = when { ad > 3 -> 0f; ad == 0 -> 1f; else -> 0.9f - ad * 0.18f }
             val z = (10 - ad) * px
             if (animated) {
-                v.animate().translationX(x).scaleX(s).scaleY(s).alpha(a).translationZ(z).setDuration(250).setInterpolator(ease)
+                c.root.animate().translationX(x).scaleX(s).scaleY(s).alpha(a).translationZ(z).setDuration(650).setInterpolator(slide)
+                c.frame.animate().alpha(if (ad == 0) 1f else 0f).setDuration(400).setInterpolator(ease)
+                c.badge.animate().alpha(if (ad == 0) 1f else 0f).scaleX(if (ad == 0) 1f else 0.6f).scaleY(if (ad == 0) 1f else 0.6f)
+                    .setStartDelay(if (ad == 0) 250 else 0).setDuration(400).setInterpolator(ease)
             } else {
-                v.animate().cancel()
-                v.translationX = x; v.scaleX = s; v.scaleY = s; v.alpha = a; v.translationZ = z
+                c.root.animate().cancel(); c.frame.animate().cancel(); c.badge.animate().cancel()
+                c.root.translationX = x; c.root.scaleX = s; c.root.scaleY = s; c.root.alpha = a; c.root.translationZ = z
+                c.frame.alpha = if (ad == 0) 1f else 0f
+                val b = if (ad == 0) 1f else 0f; c.badge.alpha = b; c.badge.scaleX = if (ad == 0) 1f else 0.6f; c.badge.scaleY = c.badge.scaleX
             }
+            // Les voisines sont assombries : on joue sur la teinte de l'image plutot qu'un filtre
+            c.image.setColorFilter(if (ad == 0) 0 else Color.argb(((0.25f + ad * 0.1f).coerceAtMost(0.6f) * 255).roundToInt(), 0, 0, 0))
+        }
+        for ((i, v) in dots.children().withIndex()) {
+            val on = i == sel
+            (v.background as GradientDrawable).setColor(if (on) Color.parseColor("#B98A5E") else 0x40F6F2EA)
+            v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply { width = ((if (on) 1.6f else 0.45f) * vw).roundToInt() }
         }
     }
+
+    private fun LinearLayout.children(): List<View> = (0 until childCount).map { getChildAt(it) }
 
     private fun showMeta(animated: Boolean) {
         val p = list.getOrNull(sel) ?: return
+        val n = counts[p.id] ?: 1
+        val plays = if (n == 1) activity.getString(R.string.wall_plays_one) else activity.getString(R.string.wall_plays_n, n)
         val apply = {
             title.text = p.title
             artist.text = p.artist
-            whenTv.text = playedLabel(p.ts)
+            whenTv.text = playedLabel(p.ts) + "  ·  " + plays
         }
+        val rows = arrayOf<View>(title, artist, whenTv)
         if (animated) {
-            meta.animate().alpha(0f).setDuration(120).setInterpolator(ease).withEndAction {
-                apply(); meta.animate().alpha(1f).setDuration(150).setInterpolator(ease)
+            for (v in rows) v.animate().alpha(0f).translationY(0.6f * vh).setDuration(220).setInterpolator(ease)
+            main.postDelayed({
+                if (!isShowing || list.getOrNull(sel) !== p) return@postDelayed
+                apply()
+                for (v in rows) v.animate().alpha(if (v === artist) 0.78f else 1f).translationY(0f).setDuration(300).setInterpolator(ease)
+            }, 230)
+        } else {
+            for (v in rows) { v.animate().cancel(); v.alpha = if (v === artist) 0.78f else 1f; v.translationY = 0f }
+            apply()
+        }
+    }
+
+    /** Couleur moyenne de la vignette selectionnee -> fond. Attend la vignette si elle charge encore. */
+    private fun tintFromSelection() {
+        val p = list.getOrNull(sel) ?: return
+        val url = server().trimEnd('/') + p.cover
+        val seq = ++tintSeq
+        var tries = 0
+        val attempt = object : Runnable {
+            override fun run() {
+                if (seq != tintSeq || !isShowing) return
+                val bmp = cache.get(url)
+                if (bmp == null) { if (tries++ < 20) main.postDelayed(this, 150); return }
+                onTint(averageColor(bmp), bmp)
             }
-        } else { meta.animate().cancel(); meta.alpha = 1f; apply() }
+        }
+        attempt.run()
+    }
+
+    private fun averageColor(b: Bitmap): Int {
+        var r = 0L; var g = 0L; var bl = 0L; var n = 0L
+        val step = max(1, b.width / 40)
+        var y = 0
+        while (y < b.height) {
+            var x = 0
+            while (x < b.width) {
+                val c = b.getPixel(x, y)
+                r += Color.red(c); g += Color.green(c); bl += Color.blue(c); n++
+                x += step
+            }
+            y += step
+        }
+        if (n == 0L) return Color.parseColor("#3A3550")
+        val hsv = FloatArray(3)
+        Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (bl / n).toInt(), hsv)
+        hsv[1] = (hsv[1] * 1.35f).coerceIn(0.18f, 0.75f)      // un peu plus sature, jamais criard
+        hsv[2] = hsv[2].coerceIn(0.35f, 0.7f)                   // ni noir ni blanc
+        return Color.HSVToColor(hsv)
     }
 
     /** « Joué il y a 12 min / 3 h / 2 j » ou « Joué le 4 déc. ». */
@@ -183,7 +308,7 @@ class WallScreen(
         if (ts <= 0L) return activity.getString(R.string.wall_played_unknown)
         val diff = System.currentTimeMillis() - ts
         val min = diff / 60_000
-        val rel = when {
+        return when {
             min < 1 -> activity.getString(R.string.wall_played_now)
             min < 60 -> activity.getString(R.string.wall_played_min, min)
             min < 24 * 60 -> activity.getString(R.string.wall_played_h, min / 60)
@@ -193,7 +318,6 @@ class WallScreen(
                 activity.getString(R.string.wall_played_date, c.get(Calendar.DAY_OF_MONTH), MOIS[c.get(Calendar.MONTH)])
             }
         }
-        return rel
     }
 
     private companion object {
