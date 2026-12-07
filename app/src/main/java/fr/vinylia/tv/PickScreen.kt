@@ -179,7 +179,7 @@ class PickScreen(
         }
         val v = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            isFocusable = true; isClickable = true
+            isFocusable = true; isClickable = true; isSoundEffectsEnabled = false
             clipChildren = false; clipToPadding = false
             addView(thumb, LinearLayout.LayoutParams(size, size))
             addView(t, LinearLayout.LayoutParams(size, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (1.2f * vh).roundToInt() })

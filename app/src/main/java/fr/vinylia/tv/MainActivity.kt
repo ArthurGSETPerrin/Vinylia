@@ -218,6 +218,7 @@ class MainActivity : Activity() {
         applyPalette(Color.parseColor("#2A2730"), Color.parseColor("#3A3550"),
             Color.parseColor("#6D5B7E"), Color.parseColor("#B98A5E"))
 
+        muteSystemSounds(root)                      // pas de bip systeme de la TV au changement de focus
         root.post { firstLayout() }
     }
 
@@ -1063,6 +1064,12 @@ class MainActivity : Activity() {
     private fun parseColorOrNull(s: String?): Int? {
         if (s.isNullOrBlank()) return null
         return try { Color.parseColor(s.trim()) } catch (_: Exception) { null }
+    }
+
+    /** Desactive le son systeme (focus / clic) sur toute la hierarchie : la TV bipe sinon a chaque tuile. */
+    private fun muteSystemSounds(v: View) {
+        v.isSoundEffectsEnabled = false
+        if (v is ViewGroup) for (i in 0 until v.childCount) muteSystemSounds(v.getChildAt(i))
     }
 
     private fun withAlpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
