@@ -59,10 +59,11 @@ object Images {
      * `ratio` = hauteur / largeur du reflet (26 % en CSS). Calcule une seule fois par pochette ;
      * null si la memoire manque (le reflet est alors simplement omis).
      */
-    fun reflection(cover: Bitmap, ratio: Float = 0.26f): Bitmap? = try { reflectionUnsafe(cover, ratio) } catch (_: Throwable) { null }
+    /** `w` : largeur de travail (plus petit = plus flou), `topAlpha` : opacite cote pochette, `fade` : fraction de la hauteur ou le reflet disparait. */
+    fun reflection(cover: Bitmap, ratio: Float = 0.26f, w: Int = 256, topAlpha: Float = 0.9f, fade: Float = 0.32f): Bitmap? =
+        try { reflectionUnsafe(cover, ratio, w, topAlpha, fade) } catch (_: Throwable) { null }
 
-    private fun reflectionUnsafe(cover: Bitmap, ratio: Float): Bitmap {
-        val w = 256
+    private fun reflectionUnsafe(cover: Bitmap, ratio: Float, w: Int, topAlpha: Float, fade: Float): Bitmap {
         val h = (w * ratio).toInt().coerceAtLeast(2)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
@@ -77,8 +78,8 @@ object Images {
         val mask = Paint().apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
-                intArrayOf(Color.argb(230, 0, 0, 0), Color.TRANSPARENT, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.32f, 1f), Shader.TileMode.CLAMP)
+                intArrayOf(Color.argb((topAlpha * 255).toInt().coerceIn(0, 255), 0, 0, 0), Color.TRANSPARENT, Color.TRANSPARENT),
+                floatArrayOf(0f, fade.coerceIn(0.01f, 1f), 1f), Shader.TileMode.CLAMP)
         }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), mask)
         return out

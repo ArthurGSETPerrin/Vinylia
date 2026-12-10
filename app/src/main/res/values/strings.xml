@@ -14,7 +14,6 @@
 
     <!-- Tuiles de l'ecran d'attente -->
     <string name="tile_pick">Choisir</string>
-    <string name="tile_wall">Mur d\'écoute</string>
     <string name="tile_random">Au hasard</string>
     <string name="random_empty">Collection indisponible</string>
 
@@ -25,8 +24,7 @@
     <string name="update_permission">Autorise Vinylia à installer, puis réessaie</string>
     <string name="update_error">Échec du téléchargement\u00A0·\u00A0OK pour réessayer</string>
 
-    <!-- Ecran « Choisir » -->
-    <string name="pick_title">Choisir un vinyle</string>
+    <!-- Ecran « Choisir » (Cover Flow) -->
     <plurals name="pick_count">
         <item quantity="one">%d vinyle</item>
         <item quantity="other">%d vinyles</item>
@@ -34,20 +32,8 @@
     <string name="pick_loading">Chargement de la collection…</string>
     <string name="pick_offline">Collection indisponible — serveur injoignable</string>
     <string name="pick_empty">Aucun vinyle dans la collection</string>
-
-    <!-- Ecran « Mur d'ecoute » -->
-    <string name="wall_empty">Aucune écoute pour l\'instant</string>
-    <string name="wall_played_now">Joué à l\'instant</string>
-    <string name="wall_played_min">Joué il y a %d min</string>
-    <string name="wall_played_h">Joué il y a %d h</string>
-    <string name="wall_played_d">Joué il y a %d j</string>
-    <string name="wall_played_date">Joué le %1$d %2$s</string>
-    <string name="wall_played_unknown">Joué récemment</string>
-    <string name="wall_eyebrow">Mur d\'écoute &#160;·&#160; %d dernières</string>
-    <string name="wall_hint">◀ ▶ parcourir &#160;·&#160; OK écouter</string>
-    <string name="wall_plays_one">1 écoute</string>
-    <string name="wall_plays_n">%d écoutes</string>
-    <string name="wall_stats">%1$s &#160;·&#160; %2$s &#160;·&#160; %3$s en tête &#160;·&#160; %4$d cette semaine</string>
-    <string name="wall_stats_albums">%d albums</string>
-    <string name="wall_stats_album">1 album</string>
+    <string name="flow_eyebrow">Choisir &#160;·&#160; %s</string>
+    <string name="flow_recent">●&#160; écouté récemment</string>
+    <string name="flow_hint">◀ ▶ album &#160;·&#160; ▲ au hasard &#160;·&#160; CH± artiste &#160;·&#160; OK écouter</string>
+    <string name="flow_pos">%1$d / %2$d</string>
 </resources>

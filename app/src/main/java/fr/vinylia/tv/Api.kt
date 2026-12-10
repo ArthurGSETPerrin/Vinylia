@@ -11,7 +11,7 @@ import java.net.URLEncoder
 internal fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
 
 /** Un album de la collection (GET /api/albums). */
-class Album(val id: String, val artist: String, val title: String, val year: String, val cover: String)
+class Album(val id: String, val artist: String, val title: String, val year: String, val cover: String, val nfacts: Int = 0)
 
 /** Une ecoute (historique local ou GET /api/history). `ts` en millisecondes. */
 class Played(val id: String, val title: String, val artist: String, val cover: String, val ts: Long)
@@ -38,9 +38,18 @@ object Api {
             val id = o.str("id")
             if (id.isBlank()) continue
             out.add(Album(id, o.str("artist"), o.str("title"),
-                o.str("oyear").ifBlank { o.str("year") }, o.str("cover")))
+                o.str("oyear").ifBlank { o.str("year") }, o.str("cover"), o.optInt("nfacts", 0)))
         }
         out.sortWith(compareBy<Album>({ it.artist.lowercase() }, { it.title.lowercase() }))
+        return out
+    }
+
+    /** Anecdotes d'un album (GET /api/facts?id=) : null si le serveur ne repond pas. */
+    fun facts(server: String, id: String): List<String>? {
+        val body = get(server.trimEnd('/') + "/api/facts?id=" + URLEncoder.encode(id, "UTF-8")) ?: return null
+        val arr = try { JSONObject(body).optJSONArray("facts") } catch (_: Exception) { null } ?: return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) { val f = arr.optString(i); if (f.isNotBlank()) out.add(f) }
         return out
     }
 

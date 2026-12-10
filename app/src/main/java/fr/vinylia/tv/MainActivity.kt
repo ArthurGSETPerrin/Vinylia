@@ -96,7 +96,6 @@ class MainActivity : Activity() {
     // Tuiles de l'ecran d'attente + ecrans « Choisir » / « Mur d'ecoute »
     private lateinit var idleTiles: View
     private lateinit var tilePick: View
-    private lateinit var tileWall: View
     private lateinit var tileRandom: View
     private lateinit var updatePill: TextView
     private lateinit var updater: UpdateChecker
@@ -112,18 +111,17 @@ class MainActivity : Activity() {
     private val dimNow = Runnable {
         if (screen == Screen.NOW && now.visibility == View.VISIBLE) now.animate().alpha(0.78f).setDuration(2000).setInterpolator(easeCss)
     }
-    private lateinit var pick: PickScreen
-    private lateinit var wall: WallScreen
+    private lateinit var pick: FlowScreen
     private lateinit var cache: CoverCache
     private lateinit var history: HistoryStore
 
     /** Ecran courant : l'attente, le now-playing, ou l'un des deux ecrans superposes. */
-    private enum class Screen { IDLE, NOW, PICK, WALL }
+    private enum class Screen { IDLE, NOW, PICK }
     private var screen = Screen.IDLE
-    private val overlayOpen get() = screen == Screen.PICK || screen == Screen.WALL
+    private val overlayOpen get() = screen == Screen.PICK
     // Appui long sur OK (reglages), gere dans dispatchKeyEvent pour marcher meme quand une vue a le focus
     private var okLongFired = false
-    private var wrapConsumedDown = false   // DPAD haut/bas consomme par le bouclage de la grille : on avale aussi le relachement
+    private var wakeKey = -1               // touche qui n'a servi qu'a reveiller la vitrine : on avale aussi son relachement
     private val okLongPress = Runnable { okLongFired = true; currentFocus?.isPressed = false; showSettings() }
 
     // Tailles ecran (px) calculees au premier layout
@@ -185,14 +183,12 @@ class MainActivity : Activity() {
         playing = findViewById(R.id.playing); wave = findViewById(R.id.wave); playingLabel = findViewById(R.id.playing_label)
         factsBox = findViewById(R.id.facts); factsK = findViewById(R.id.facts_k); factsT = findViewById(R.id.facts_t)
         status = findViewById(R.id.status)
-        idleTiles = findViewById(R.id.idle_tiles); tilePick = findViewById(R.id.tile_pick); tileWall = findViewById(R.id.tile_wall)
+        idleTiles = findViewById(R.id.idle_tiles); tilePick = findViewById(R.id.tile_pick)
 
         cache = CoverCache(io, main)
         history = HistoryStore(prefs)
-        pick = PickScreen(this, findViewById(R.id.pick), io, main, cache, easeCss, { serverUrl }) { id -> pickAlbum(id) }
-        wall = WallScreen(this, findViewById(R.id.wall), io, main, cache, easeCss, { serverUrl }, history, { col, bmp -> wallTint(col, bmp) }) { id -> pickAlbum(id) }
+        pick = FlowScreen(this, findViewById(R.id.flow), io, main, cache, easeCss, { serverUrl }, history, { col, bmp -> wallTint(col, bmp) }, { pickRandom() }) { id -> pickAlbum(id) }
         setupTile(tilePick) { openPick() }
-        setupTile(tileWall) { openWall() }
         tileRandom = findViewById(R.id.tile_random); updatePill = findViewById(R.id.update_pill)
         setupTile(tileRandom) { pickRandom() }
         updater = UpdateChecker(this, io, main, prefs)
@@ -263,11 +259,11 @@ class MainActivity : Activity() {
         }
         tagline.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.35f * vw); tagline.letterSpacing = 0.14f
         (tagline.layoutParams as LinearLayout.LayoutParams).topMargin = (3 * vh).roundToInt()
-        // Tuiles « Choisir » / « Mur d'ecoute » : 18vw x 11vh, coins 16px, 2vw d'ecart
+        // Tuiles « Choisir » / « Au hasard »
         // Accueil minimaliste : pas de trait ni de phrase, tuiles icone seule (12vw x 11vh)
         rule.visibility = View.GONE; tagline.visibility = View.GONE
         (idleTiles.layoutParams as LinearLayout.LayoutParams).topMargin = (7 * vh).roundToInt()
-        for ((i, t) in arrayOf(tilePick, tileWall, tileRandom).withIndex()) {
+        for ((i, t) in arrayOf(tilePick, tileRandom).withIndex()) {
             t.layoutParams = (t.layoutParams as LinearLayout.LayoutParams).apply {
                 width = (12 * vw).roundToInt(); height = (11 * vh).roundToInt()
                 marginStart = if (i == 0) 0 else (2 * vw).roundToInt()
@@ -289,7 +285,6 @@ class MainActivity : Activity() {
             addState(intArrayOf(), GradientDrawable().apply { cornerRadius = 999f; setColor(0x0DFFFFFF); setStroke(line, Color.parseColor("#B98A5E")) })
         }
         pick.layout(vw, vh, px)
-        wall.layout(vw, vh, px)
 
         // --- Scene ---
         stage.layoutParams = (stage.layoutParams as FrameLayout.LayoutParams).apply {
@@ -463,6 +458,9 @@ class MainActivity : Activity() {
     // Tout passe par dispatchKeyEvent : une tuile ou une cellule qui a le focus consommerait
     // sinon OK avant l'Activity (et l'appui long « reglages » ne marcherait plus).
     private fun isOk(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+    private val FLOW_KEYS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN,
+        KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -472,6 +470,12 @@ class MainActivity : Activity() {
 
         if (code == KeyEvent.KEYCODE_MENU) { if (down && event.repeatCount == 0) showSettings(); return true }
 
+        // Cover Flow en vitrine : la premiere touche ne fait que reveiller l'ecran (appui ET relachement avales).
+        if (screen == Screen.PICK) {
+            if (down && pick.touch()) { wakeKey = code; return true }
+            if (up && wakeKey == code) { wakeKey = -1; return true }
+        }
+
         if (isOk(code)) {
             if (down && event.repeatCount == 0) {
                 okLongFired = false
@@ -480,9 +484,9 @@ class MainActivity : Activity() {
             } else if (up) {
                 main.removeCallbacks(okLongPress)
                 if (okLongFired) { okLongFired = false; currentFocus?.isPressed = false; return true }  // le dialogue est ouvert : pas de clic
-                if (screen == Screen.WALL) { wall.pickCurrent(); return true }
+                if (screen == Screen.PICK) { pick.ok(); return true }
             }
-            if (screen == Screen.WALL) return true           // pas de vue focusable sur le mur
+            if (screen == Screen.PICK) return true           // pas de vue focusable sur le Cover Flow
             return super.dispatchKeyEvent(event)             // tuile / cellule : clic normal au relachement
         }
 
@@ -494,14 +498,16 @@ class MainActivity : Activity() {
             return true
         }
 
-        // Grille « Choisir » : bouclage haut/bas entre la premiere et la derniere rangee.
-        if (screen == Screen.PICK && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
-            if (down && pick.wrapVertical(code == KeyEvent.KEYCODE_DPAD_DOWN)) { wrapConsumedDown = true; return true }
-            if (up && wrapConsumedDown) { wrapConsumedDown = false; return true }
-        }
-
-        if (screen == Screen.WALL && down && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-            wall.move(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+        // Cover Flow : gauche/droite album, haut/bas le de, CH+/CH- (page, piste) artiste suivant.
+        if (screen == Screen.PICK && code in FLOW_KEYS) {
+            if (down) when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> pick.move(-1)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> pick.move(1)
+                KeyEvent.KEYCODE_DPAD_UP -> pick.vertical(true)
+                KeyEvent.KEYCODE_DPAD_DOWN -> pick.vertical(false)
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> pick.jumpArtist(1)
+                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> pick.jumpArtist(-1)
+            }
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -535,13 +541,6 @@ class MainActivity : Activity() {
         pick.show()
     }
 
-    private fun openWall() {
-        if (overlayOpen) return
-        screen = Screen.WALL
-        hideIdleForOverlay()
-        wall.show()
-    }
-
     /** L'ecran d'attente passe sous l'overlay (invisible, sans focus) ; la derive continue a tourner. */
     private fun hideIdleForOverlay() {
         if (idle.visibility == View.VISIBLE) {
@@ -554,7 +553,7 @@ class MainActivity : Activity() {
     /** Retour (touche Back) : on revient a l'attente, ou au now-playing s'il y a un album. */
     private fun closeOverlay() {
         if (!overlayOpen) return
-        pick.hide(); wall.hide()
+        pick.hide()
         if (now.visibility == View.VISIBLE && curId != null) {
             screen = Screen.NOW
         } else {
@@ -567,11 +566,11 @@ class MainActivity : Activity() {
         }
     }
 
-    /** OK sur un album (grille ou mur) : le serveur le diffuse sur /events, l'ecran now-playing suit. */
+    /** OK sur un album (Cover Flow ou de) : le serveur le diffuse sur /events, l'ecran now-playing suit. */
     private fun pickAlbum(id: String) {
         val url = serverUrl
         io.execute { Api.show(url, id) }
-        pick.hide(); wall.hide()
+        pick.hide()
         screen = if (now.visibility == View.VISIBLE && curId != null) Screen.NOW else Screen.IDLE
         if (screen == Screen.IDLE) { idle.visibility = View.VISIBLE; idle.alpha = 1f; wordmark.start() }
         showStatus(getString(R.string.searching), MUTED)
@@ -645,7 +644,7 @@ class MainActivity : Activity() {
         }
         curId = id
         // Nouvel album : un ecran superpose se referme, et l'ecoute entre dans l'historique local.
-        if (overlayOpen) { pick.hide(); wall.hide() }
+        if (overlayOpen) { pick.hide() }
         scheduleDim()
         screen = Screen.NOW
         if (id != null) history.add(Played(id, s.str("title"), s.str("artist"), s.str("cover"), System.currentTimeMillis()))
@@ -731,7 +730,7 @@ class MainActivity : Activity() {
 
     private var curPalette = intArrayOf(Color.parseColor("#2A2730"), Color.parseColor("#3A3550"), Color.parseColor("#6D5B7E"), Color.parseColor("#B98A5E"))
 
-    /** Mur d'ecoute : le fond prend la couleur de la pochette selectionnee ; null = retour a la palette courante. */
+    /** Cover Flow : le fond prend la couleur de la pochette au centre ; null = retour a la palette courante. */
     private fun wallTint(col: Int?, bmp: Bitmap?) {
         if (col == null) {
             mesh.setPalette(curPalette[0], intArrayOf(curPalette[1], curPalette[2], curPalette[3]))
@@ -979,7 +978,7 @@ class MainActivity : Activity() {
         scheduleDim()
     }
 
-    // ---------- Tuile « Au hasard » ----------
+    // ---------- Tuile / de « Au hasard » ----------
 
     private fun pickRandom() {
         if (randomBusy) return
@@ -1006,13 +1005,13 @@ class MainActivity : Activity() {
             updatePill.visibility = View.VISIBLE; updatePill.alpha = 0f
             updatePill.animate().alpha(1f).setDuration(400).setInterpolator(easeCss)
         }
-        for (t in arrayOf(tilePick, tileWall, tileRandom)) t.nextFocusDownId = R.id.update_pill
+        for (t in arrayOf(tilePick, tileRandom)) t.nextFocusDownId = R.id.update_pill
     }
 
     private fun hideUpdatePill() {
         if (updatePill.isFocused) tilePick.requestFocus()
         updatePill.visibility = View.GONE
-        for (t in arrayOf(tilePick, tileWall, tileRandom)) t.nextFocusDownId = View.NO_ID
+        for (t in arrayOf(tilePick, tileRandom)) t.nextFocusDownId = View.NO_ID
     }
 
     private fun onUpdateClick() {

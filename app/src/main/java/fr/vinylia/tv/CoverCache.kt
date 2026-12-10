@@ -7,34 +7,35 @@ import android.widget.ImageView
 import java.util.concurrent.Executor
 
 /**
- * Vignettes de pochettes (220 px, RGB_565 ~ 95 Ko) en cache LRU (24 entrees, ~2,3 Mo).
- * `load` ne pose la bitmap que si l'ImageView attend toujours la meme URL (tag).
+ * Vignettes de pochettes (`side` px, RGB_565 : 360 px ~ 260 Ko) en cache LRU (`entries` entrees, ~6,7 Mo).
+ * `load` ne pose la bitmap que si l'ImageView attend toujours la meme URL (tag) ; toutes les cibles
+ * qui attendent une meme URL sont servies, et `onReady` est appele avec la bitmap (reflet, teinte).
  */
-class CoverCache(private val io: Executor, private val main: Handler) {
+class CoverCache(private val io: Executor, private val main: Handler, private val side: Int = 360, entries: Int = 26) {
 
-    private val cache = LruCache<String, Bitmap>(24)
-    private val pending = HashSet<String>()
+    private val cache = LruCache<String, Bitmap>(entries)
+    private val waiting = HashMap<String, ArrayList<Pair<ImageView, ((Bitmap) -> Unit)?>>>()
 
     fun get(url: String): Bitmap? = cache.get(url)
 
-    /** Vide le cache (a la fermeture des ecrans grille / mur : on rend la memoire a la TV). */
+    /** Vide le cache (a la fermeture de l'ecran Choisir : on rend la memoire a la TV). */
     fun evictAll() { cache.evictAll() }
 
-    fun load(url: String, target: ImageView) {
+    fun load(url: String, target: ImageView, onReady: ((Bitmap) -> Unit)? = null) {
         target.tag = url
         val hit = cache.get(url)
-        if (hit != null) { target.setImageBitmap(hit); return }
+        if (hit != null) { target.setImageBitmap(hit); onReady?.invoke(hit); return }
         target.setImageDrawable(null)
-        if (!pending.add(url)) return            // deja en cours : la cible sera servie par le post
+        val list = waiting[url]
+        if (list != null) { list.add(target to onReady); return }       // deja en cours : servie a l'arrivee
+        waiting[url] = arrayListOf(target to onReady)
         io.execute {
-            val bmp = Images.fetch(url, 220, Bitmap.Config.RGB_565)
+            val bmp = Images.fetch(url, side, Bitmap.Config.RGB_565)
             main.post {
-                pending.remove(url)
+                val targets = waiting.remove(url) ?: return@post
                 if (bmp == null) return@post
                 cache.put(url, bmp)
-                // Toutes les cibles qui attendent cette URL : on ne connait que la derniere ;
-                // les autres sont servies au prochain passage de loadVisible().
-                if (target.tag == url) target.setImageBitmap(bmp)
+                for ((t, cb) in targets) if (t.tag == url) { t.setImageBitmap(bmp); cb?.invoke(bmp) }
             }
         }
     }
