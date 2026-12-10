@@ -3,7 +3,11 @@ package fr.vinylia.tv
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.util.TypedValue
 import android.view.Gravity
@@ -82,7 +86,7 @@ class FlowScreen(
     private lateinit var diceNormal: GradientDrawable
     private lateinit var diceFocus: GradientDrawable
 
-    private class Card(val root: FrameLayout, val image: ImageView, val refl: ImageView, val frame: View)
+    private class Card(val root: FrameLayout, val image: ImageView, val refl: ImageView, val frame: View, val soft: ImageView)
 
     val isShowing get() = overlay.visibility == View.VISIBLE
     val isAttract get() = attract
@@ -104,7 +108,9 @@ class FlowScreen(
     fun layout(vw: Float, vh: Float, cssPx: Float) {
         this.vw = vw; this.vh = vh; this.px = cssPx
         size = (44 * vh).roundToInt()
-        items.pivotX = 50 * vw; items.pivotY = 47 * vh
+        items.pivotX = 50 * vw; items.pivotY = 44 * vh
+        // Voile sombre + grain (meme bruit que le fond) sur tout l'ecran Choisir
+        overlay.background = LayerDrawable(arrayOf(ColorDrawable(0x59060608), BitmapDrawable(activity.resources, MeshBackgroundView.makeGrain()).apply { setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); alpha = 30 }))
         eyebrow.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.15f * vw); eyebrow.letterSpacing = 0.22f
         (eyebrow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = (5.5f * vh).roundToInt(); marginStart = (5 * vw).roundToInt() }
         recentTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.95f * vw); recentTv.letterSpacing = 0.2f
@@ -167,7 +173,7 @@ class FlowScreen(
         items.animate().cancel(); meta.animate().cancel(); factBox.animate().cancel()
         items.scaleX = 1f; items.scaleY = 1f; items.translationY = 0f; meta.translationY = 0f; factBox.alpha = 0f
         for (v in arrayOf(letter, scrub, pos, hint, topEnd)) { v.animate().cancel(); v.alpha = 1f }
-        for (c in cards) { c.root.animate().cancel(); c.image.setImageDrawable(null); c.image.tag = null; c.refl.setImageDrawable(null) }
+        for (c in cards) { c.root.animate().cancel(); c.image.setImageDrawable(null); c.image.tag = null; c.refl.setImageDrawable(null); c.soft.setImageDrawable(null) }
         items.removeAllViews(); cards.clear()
         builtKey = ""
         tintSeq++; factSeq++; loadSeq++
@@ -280,7 +286,7 @@ class FlowScreen(
         val key = albums.joinToString(",") { it.id }
         if (key == builtKey) { place(false); loadAround(); return }
         builtKey = key
-        for (c in cards) { c.root.animate().cancel(); c.image.setImageDrawable(null); c.image.tag = null; c.refl.setImageDrawable(null) }
+        for (c in cards) { c.root.animate().cancel(); c.image.setImageDrawable(null); c.image.tag = null; c.refl.setImageDrawable(null); c.soft.setImageDrawable(null) }
         items.removeAllViews(); cards.clear()
         sel = sel.coerceIn(0, max(0, n - 1))
         val radius = 6f * px
@@ -298,6 +304,9 @@ class FlowScreen(
                 setBackgroundColor(Color.parseColor("#141416"))
             }
             root.addView(iv, FrameLayout.LayoutParams(size, size))
+            // Copie adoucie par-dessus : son opacite monte avec la distance (profondeur de champ gratuite)
+            val soft = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
+            root.addView(soft, FrameLayout.LayoutParams(size, size))
             val frame = View(activity).apply {
                 background = GradientDrawable().apply { cornerRadius = radius; setColor(0); setStroke(max(2, (1.5f * px).roundToInt()), 0x47FFFFFF) }
                 alpha = 0f
@@ -308,9 +317,9 @@ class FlowScreen(
                 val ds = (0.5f * vw).roundToInt()
                 root.addView(dot, FrameLayout.LayoutParams(ds, ds, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = size + (2.3f * vh).roundToInt() - ds / 2 })
             }
-            // Centre de la pochette a 47 % de la hauteur (comme la maquette)
-            items.addView(root, FrameLayout.LayoutParams(size, rootH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (25 * vh).roundToInt() })
-            cards.add(Card(root, iv, refl, frame))
+            // Centre de la pochette a 44 % de la hauteur
+            items.addView(root, FrameLayout.LayoutParams(size, rootH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (22 * vh).roundToInt() })
+            cards.add(Card(root, iv, refl, frame, soft))
         }
         meta.visibility = if (n == 0) View.GONE else View.VISIBLE
         hint.visibility = meta.visibility; scrub.visibility = meta.visibility; pos.visibility = meta.visibility; letter.visibility = meta.visibility
@@ -340,7 +349,8 @@ class FlowScreen(
             val x = if (a == 0) 0f else s * (30f + (a - 1) * 8.2f) * vh
             // Bord exterieur vers le spectateur, comme la page web (rotationY > 0 = bord droit qui s'eloigne)
             val rot = if (a == 0) 0f else -s * 60f
-            val sc = if (a == 0) 1.18f else max(0.68f, 0.84f - (a - 1) * 0.03f)
+            val sc = if (a == 0) 1.3f else max(0.68f, 0.84f - (a - 1) * 0.03f)
+            val blur = ((a - 1.5f) / 3f).coerceIn(0f, 1f)   // nette jusqu'a 1, floue a partir de 5
             val alpha = if (a > VIS) 0f else 1f
             c.root.translationZ = (VIS + 3 - a).coerceAtLeast(0) * px
             if (a > VIS + 2) {
@@ -357,15 +367,17 @@ class FlowScreen(
             if (c.root.layerType != View.LAYER_TYPE_HARDWARE) c.root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             if (animated) {
                 c.root.animate().translationX(x).rotationY(rot).scaleX(sc).scaleY(sc).alpha(alpha).setDuration(dur).setInterpolator(interp)
+                c.soft.animate().alpha(blur).setDuration(dur).setInterpolator(interp)
                 c.frame.animate().alpha(if (a == 0) 1f else 0f).setDuration(dur).setInterpolator(ease)
             } else {
-                c.root.animate().cancel(); c.frame.animate().cancel()
+                c.root.animate().cancel(); c.frame.animate().cancel(); c.soft.animate().cancel(); c.soft.alpha = blur
                 c.root.translationX = x; c.root.rotationY = rot; c.root.scaleX = sc; c.root.scaleY = sc; c.root.alpha = alpha
                 c.frame.alpha = if (a == 0) 1f else 0f
             }
             // Les voisines s'assombrissent avec la distance (brightness .82 - a*.06, plancher .45)
             val dark = 1f - max(0.45f, 0.82f - a * 0.06f)
-            c.image.setColorFilter(if (a == 0) 0 else Color.argb((dark * 255).roundToInt(), 0, 0, 0))
+            val filter = if (a == 0) 0 else Color.argb((dark * 255).roundToInt(), 0, 0, 0)
+            c.image.setColorFilter(filter); c.soft.setColorFilter(filter)
         }
         updateScrub()
         val a = albums.getOrNull(sel)
@@ -382,9 +394,9 @@ class FlowScreen(
                 if (al.cover.isBlank()) continue
                 val url = base + al.cover
                 if (c.image.tag == url && c.image.drawable != null) continue
-                cache.load(url, c.image) { bmp -> c.refl.setImageBitmap(Images.reflection(bmp, 0.5f, 64, 0.26f, 0.96f)) }
+                cache.load(url, c.image) { bmp -> c.refl.setImageBitmap(Images.reflection(bmp, 0.5f, 64, 0.26f, 0.96f)); c.soft.setImageBitmap(Images.soften(bmp)) }
             } else if (a > LOAD + 4 && c.image.tag != null) {
-                c.image.setImageDrawable(null); c.image.tag = null; c.refl.setImageDrawable(null)
+                c.image.setImageDrawable(null); c.image.tag = null; c.refl.setImageDrawable(null); c.soft.setImageDrawable(null)
             }
         }
     }

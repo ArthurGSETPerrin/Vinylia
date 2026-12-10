@@ -39,10 +39,23 @@ import kotlin.math.roundToInt
 class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     View(context, attrs) {
 
-    private companion object {
+    companion object {
         const val FADE_MS = 1100f           // fondu pochette + palette
         const val SHADER_REBUILD_MS = 50L   // cadence max de reconstruction des shaders
         const val RENDER_EVERY = 2          // rendu offscreen sur les vsync pairs (30 ips, cale sur DiscView)
+
+        /** Bruit 256 px (alpha gaussien, blanc ou noir) ; partage avec l'ecran Choisir. */
+        fun makeGrain(): Bitmap {
+            val n = GRAIN_SIZE
+            val px = IntArray(n * n)
+            val rnd = Random(0x5EED)
+            for (i in px.indices) {
+                val a = (rnd.nextGaussian() * 90.0).roundToInt().coerceIn(0, 255)
+                val lum = if (rnd.nextBoolean()) 0xFF else 0x00
+                px[i] = (a shl 24) or (lum shl 16) or (lum shl 8) or lum
+            }
+            return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+        }
         const val OFF_W = 192               // largeur de la scene offscreen
         const val COVER_SMALL = 96          // grand cote apres reduction
         const val COVER_UP = 192            // grand cote de la texture finale
@@ -499,15 +512,4 @@ class MeshBackgroundView @JvmOverloads constructor(context: Context, attrs: Attr
      * En fusion normale a ~5 %, cela eclaircit et assombrit a parts egales (pas de voile gris
      * uniforme), ce qui imite l'effet `overlay` du CSS sans mode de fusion sur le GPU.
      */
-    private fun makeGrain(): Bitmap {
-        val n = GRAIN_SIZE
-        val px = IntArray(n * n)
-        val rnd = Random(0x5EED)
-        for (i in px.indices) {
-            val a = (rnd.nextGaussian() * 90.0).roundToInt().coerceIn(0, 255)
-            val lum = if (rnd.nextBoolean()) 0xFF else 0x00
-            px[i] = (a shl 24) or (lum shl 16) or (lum shl 8) or lum
-        }
-        return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
-    }
 }

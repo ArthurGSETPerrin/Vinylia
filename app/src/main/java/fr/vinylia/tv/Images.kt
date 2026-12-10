@@ -60,6 +60,14 @@ object Images {
      * null si la memoire manque (le reflet est alors simplement omis).
      */
     /** `w` : largeur de travail (plus petit = plus flou), `topAlpha` : opacite cote pochette, `fade` : fraction de la hauteur ou le reflet disparait. */
+    /** Version tres adoucie (40 px bilineaire re-agrandie) : flou de profondeur de champ sans cout GPU. */
+    fun soften(cover: Bitmap): Bitmap? = try {
+        val s = Bitmap.createScaledBitmap(cover, 40, 40, true)
+        val out = Bitmap.createScaledBitmap(s, 160, 160, true)
+        if (out !== s) s.recycle()
+        out
+    } catch (_: Throwable) { null }
+
     fun reflection(cover: Bitmap, ratio: Float = 0.26f, w: Int = 256, topAlpha: Float = 0.9f, fade: Float = 0.32f): Bitmap? =
         try { reflectionUnsafe(cover, ratio, w, topAlpha, fade) } catch (_: Throwable) { null }
 
