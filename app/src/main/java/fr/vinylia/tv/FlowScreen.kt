@@ -134,6 +134,7 @@ class FlowScreen(
         (yearTv.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (1.6f * vh).roundToInt()
         factK.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.9f * vw); factK.letterSpacing = 0.22f
         factT.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.45f * vw)
+        factT.maxLines = 3; factT.ellipsize = android.text.TextUtils.TruncateAt.END
         (factT.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (1.2f * vh).roundToInt()
         (factBox.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = (3.6f * vh).roundToInt(); width = (52 * vw).roundToInt() }
         (scrub.layoutParams as FrameLayout.LayoutParams).apply { width = (60 * vw).roundToInt(); height = (8 * px).roundToInt(); bottomMargin = (4.4f * vh).roundToInt() }
@@ -367,10 +368,10 @@ class FlowScreen(
             if (c.root.layerType != View.LAYER_TYPE_HARDWARE) c.root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             if (animated) {
                 c.root.animate().translationX(x).rotationY(rot).scaleX(sc).scaleY(sc).alpha(alpha).setDuration(dur).setInterpolator(interp)
-                c.soft.animate().alpha(blur).setDuration(dur).setInterpolator(interp)
+                c.soft.alpha = blur   // pose d'un coup : animer un enfant forcerait le re-rendu du calque materiel a chaque image
                 c.frame.animate().alpha(if (a == 0) 1f else 0f).setDuration(dur).setInterpolator(ease)
             } else {
-                c.root.animate().cancel(); c.frame.animate().cancel(); c.soft.animate().cancel(); c.soft.alpha = blur
+                c.root.animate().cancel(); c.frame.animate().cancel(); c.soft.alpha = blur
                 c.root.translationX = x; c.root.rotationY = rot; c.root.scaleX = sc; c.root.scaleY = sc; c.root.alpha = alpha
                 c.frame.alpha = if (a == 0) 1f else 0f
             }
@@ -454,7 +455,7 @@ class FlowScreen(
         attract = true
         diceFocused = false; refreshDice(true)
         items.animate().scaleX(0.88f).scaleY(0.88f).translationY(-8 * vh).setDuration(900).setInterpolator(slide)
-        meta.animate().translationY(-7.5f * vh).setDuration(900).setInterpolator(slide)
+        meta.animate().translationY(-10 * vh).setDuration(900).setInterpolator(slide)
         for (v in arrayOf(letter, scrub, pos, hint, topEnd)) v.animate().alpha(0f).setDuration(600).setInterpolator(ease)
         showFact()
         main.removeCallbacks(stepTick); main.postDelayed(stepTick, STEP_MS)

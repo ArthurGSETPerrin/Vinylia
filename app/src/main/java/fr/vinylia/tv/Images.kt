@@ -60,13 +60,38 @@ object Images {
      * null si la memoire manque (le reflet est alors simplement omis).
      */
     /** `w` : largeur de travail (plus petit = plus flou), `topAlpha` : opacite cote pochette, `fade` : fraction de la hauteur ou le reflet disparait. */
-    /** Version tres adoucie (40 px bilineaire re-agrandie) : flou de profondeur de champ sans cout GPU. */
+    /**
+     * Version floue de la pochette (profondeur de champ des cartes lointaines) : reduite a 64 px,
+     * flou boite 3 passes (~gaussien) en logiciel, re-agrandie a 192 px. Calculee une fois par pochette.
+     */
     fun soften(cover: Bitmap): Bitmap? = try {
-        val s = Bitmap.createScaledBitmap(cover, 40, 40, true)
-        val out = Bitmap.createScaledBitmap(s, 160, 160, true)
-        if (out !== s) s.recycle()
+        val n = 64
+        val small = Bitmap.createScaledBitmap(cover, n, n, true)
+        val px = IntArray(n * n)
+        small.getPixels(px, 0, n, 0, 0, n, n)
+        if (small !== cover) small.recycle()
+        val tmp = IntArray(n * n)
+        repeat(3) { boxBlur(px, tmp, n, 2) }
+        val blurred = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createScaledBitmap(blurred, 192, 192, true)
+        if (out !== blurred) blurred.recycle()
         out
     } catch (_: Throwable) { null }
+
+    /** Flou boite separable de rayon r sur une image carree n x n (bords repetes). */
+    private fun boxBlur(src: IntArray, tmp: IntArray, n: Int, r: Int) {
+        val cnt = 2 * r + 1
+        for (y in 0 until n) for (x in 0 until n) {
+            var rr = 0; var g = 0; var b = 0
+            for (k in -r..r) { val p = src[y * n + (x + k).coerceIn(0, n - 1)]; rr += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255 }
+            tmp[y * n + x] = (255 shl 24) or ((rr / cnt) shl 16) or ((g / cnt) shl 8) or (b / cnt)
+        }
+        for (y in 0 until n) for (x in 0 until n) {
+            var rr = 0; var g = 0; var b = 0
+            for (k in -r..r) { val p = tmp[(y + k).coerceIn(0, n - 1) * n + x]; rr += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255 }
+            src[y * n + x] = (255 shl 24) or ((rr / cnt) shl 16) or ((g / cnt) shl 8) or (b / cnt)
+        }
+    }
 
     fun reflection(cover: Bitmap, ratio: Float = 0.26f, w: Int = 256, topAlpha: Float = 0.9f, fade: Float = 0.32f): Bitmap? =
         try { reflectionUnsafe(cover, ratio, w, topAlpha, fade) } catch (_: Throwable) { null }
