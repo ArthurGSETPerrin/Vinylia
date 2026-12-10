@@ -3,14 +3,12 @@ package fr.vinylia.tv
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.view.animation.Interpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -141,6 +139,7 @@ class FlowScreen(
         hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.85f * vw); hint.letterSpacing = 0.18f
         (hint.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = (4 * vh).roundToInt(); marginEnd = (5 * vw).roundToInt() }
         empty.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.2f * vw); empty.letterSpacing = 0.1f
+        for (v in arrayOf<View>(eyebrow, recentTv, topEnd, dice, letter, meta, factBox, scrub, pos, hint)) v.layoutParams = v.layoutParams
         builtKey = ""
         if (albums.isNotEmpty() && isShowing) build()
     }
@@ -160,7 +159,7 @@ class FlowScreen(
     /** Ferme ET libere : toutes les cartes et vignettes partent ; seule la liste reste. Le fond reprend sa palette. */
     fun hide() {
         if (overlay.visibility == View.GONE) return
-        main.removeCallbacks(idleTick); main.removeCallbacks(stepTick)
+        main.removeCallbacks(idleTick); main.removeCallbacks(stepTick); main.removeCallbacks(tintRun)
         attract = false
         overlay.animate().cancel()
         overlay.visibility = View.GONE
@@ -289,23 +288,13 @@ class FlowScreen(
             val root = FrameLayout(activity).apply {
                 clipChildren = false; clipToPadding = false
                 pivotX = size / 2f; pivotY = size / 2f
-                cameraDistance = 4.2f * size
+                cameraDistance = 6f * size
             }
-            val refl = ImageView(activity).apply {
-                scaleType = ImageView.ScaleType.FIT_XY
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, radius)
-                }
-                clipToOutline = true
-            }
+            val refl = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_XY }
             root.addView(refl, FrameLayout.LayoutParams(size, size / 2).apply { topMargin = size - (1.4f * vh).roundToInt() })
             val iv = ImageView(activity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setBackgroundColor(Color.parseColor("#141416"))
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, radius)
-                }
-                clipToOutline = true
             }
             root.addView(iv, FrameLayout.LayoutParams(size, size))
             val frame = View(activity).apply {
@@ -348,8 +337,8 @@ class FlowScreen(
             val a = abs(k)
             val s = sign(k.toFloat())
             val x = if (a == 0) 0f else s * (30f + (a - 1) * 8.2f) * vh
-            val rot = if (a == 0) 0f else -s * 60f
-            val sc = if (a == 0) 1.18f else 1f
+            val rot = if (a == 0) 0f else s * 60f
+            val sc = if (a == 0) 1.18f else max(0.68f, 0.84f - (a - 1) * 0.03f)
             val alpha = if (a > VIS) 0f else 1f
             c.root.translationZ = (VIS + 3 - a).coerceAtLeast(0) * px
             if (a > VIS + 2) {
@@ -357,10 +346,13 @@ class FlowScreen(
                 c.root.animate().cancel()
                 c.root.translationX = x; c.root.rotationY = rot; c.root.scaleX = sc; c.root.scaleY = sc; c.root.alpha = 0f
                 c.root.visibility = View.INVISIBLE
+                c.root.setLayerType(View.LAYER_TYPE_NONE, null)
                 c.frame.alpha = 0f
                 continue
             }
             c.root.visibility = View.VISIBLE
+            // Calque materiel : la carte (pochette + reflet) devient une texture, rotation et glissade sont gratuites
+            if (c.root.layerType != View.LAYER_TYPE_HARDWARE) c.root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             if (animated) {
                 c.root.animate().translationX(x).rotationY(rot).scaleX(sc).scaleY(sc).alpha(alpha).setDuration(dur).setInterpolator(interp)
                 c.frame.animate().alpha(if (a == 0) 1f else 0f).setDuration(dur).setInterpolator(ease)
@@ -460,7 +452,7 @@ class FlowScreen(
         factSeq++
         items.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(700).setInterpolator(slide)
         meta.animate().translationY(0f).setDuration(700).setInterpolator(slide)
-        factBox.animate().alpha(0f).setDuration(300).setInterpolator(ease)
+        factBox.animate().alpha(0f).setStartDelay(0).setDuration(300).setInterpolator(ease)
         for (v in arrayOf(letter, scrub, pos, hint, topEnd)) v.animate().alpha(1f).setDuration(500).setInterpolator(ease)
         // La glissade en cours (1400 ms) reprend le rythme normal
         place(true, false)
@@ -476,7 +468,7 @@ class FlowScreen(
     private fun showFact() {
         val a = albums.getOrNull(sel) ?: return
         val seq = ++factSeq
-        factBox.animate().alpha(0f).setDuration(300).setInterpolator(ease)
+        factBox.animate().alpha(0f).setStartDelay(0).setDuration(300).setInterpolator(ease)
         if (a.nfacts == 0) return
         val url = server()
         io.execute {
@@ -492,7 +484,10 @@ class FlowScreen(
     // ---------- Fond ----------
 
     /** Couleur moyenne de la vignette selectionnee -> fond. Attend la vignette si elle charge encore. */
-    private fun tintFromSelection() {
+    private val tintRun = Runnable { tintNow() }
+    private fun tintFromSelection() { main.removeCallbacks(tintRun); main.postDelayed(tintRun, TINT_MS) }
+
+    private fun tintNow() {
         val a = albums.getOrNull(sel) ?: return
         val url = server().trimEnd('/') + a.cover
         val seq = ++tintSeq
@@ -530,8 +525,9 @@ class FlowScreen(
     }
 
     private companion object {
-        const val VIS = 9          // cartes dessinees de chaque cote
-        const val LOAD = 10        // vignettes chargees de chaque cote
+        const val VIS = 7          // cartes dessinees de chaque cote
+        const val LOAD = 8         // vignettes chargees de chaque cote
+        const val TINT_MS = 350L   // le fond ne suit la pochette qu'une fois le defilement pose
         const val IDLE_MS = 20_000L
         const val STEP_MS = 6_500L
     }
