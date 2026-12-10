@@ -129,7 +129,7 @@ class FlowScreen(
         factK.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.9f * vw); factK.letterSpacing = 0.22f
         factT.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.45f * vw)
         (factT.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (1.2f * vh).roundToInt()
-        (factBox.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = (4.5f * vh).roundToInt(); width = (52 * vw).roundToInt() }
+        (factBox.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = (3.6f * vh).roundToInt(); width = (52 * vw).roundToInt() }
         (scrub.layoutParams as FrameLayout.LayoutParams).apply { width = (60 * vw).roundToInt(); height = (8 * px).roundToInt(); bottomMargin = (4.4f * vh).roundToInt() }
         scrubLine.layoutParams = (scrubLine.layoutParams as FrameLayout.LayoutParams).apply { height = max(1, (2 * px).roundToInt()) }
         cursor.layoutParams = (cursor.layoutParams as FrameLayout.LayoutParams).apply { width = (1.4f * vw).roundToInt(); height = (8 * px).roundToInt() }
@@ -137,7 +137,8 @@ class FlowScreen(
         pos.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.85f * vw); pos.letterSpacing = 0.14f
         (pos.layoutParams as FrameLayout.LayoutParams).apply { marginStart = (20 * vw).roundToInt(); bottomMargin = (4.4f * vh + 1.9f * vw).roundToInt() }
         hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0.85f * vw); hint.letterSpacing = 0.18f
-        (hint.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = (4 * vh).roundToInt(); marginEnd = (5 * vw).roundToInt() }
+        // Aide sous le titre « Choisir », pour ne plus chevaucher la barre de position
+        (hint.layoutParams as FrameLayout.LayoutParams).apply { gravity = Gravity.TOP or Gravity.START; topMargin = (9.4f * vh).roundToInt(); marginStart = (5 * vw).roundToInt(); bottomMargin = 0; marginEnd = 0 }
         empty.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.2f * vw); empty.letterSpacing = 0.1f
         for (v in arrayOf<View>(eyebrow, recentTv, topEnd, dice, letter, meta, factBox, scrub, pos, hint)) v.layoutParams = v.layoutParams
         builtKey = ""
@@ -337,7 +338,8 @@ class FlowScreen(
             val a = abs(k)
             val s = sign(k.toFloat())
             val x = if (a == 0) 0f else s * (30f + (a - 1) * 8.2f) * vh
-            val rot = if (a == 0) 0f else s * 60f
+            // Bord exterieur vers le spectateur, comme la page web (rotationY > 0 = bord droit qui s'eloigne)
+            val rot = if (a == 0) 0f else -s * 60f
             val sc = if (a == 0) 1.18f else max(0.68f, 0.84f - (a - 1) * 0.03f)
             val alpha = if (a > VIS) 0f else 1f
             c.root.translationZ = (VIS + 3 - a).coerceAtLeast(0) * px
@@ -439,8 +441,8 @@ class FlowScreen(
     private fun startAttract() {
         attract = true
         diceFocused = false; refreshDice(true)
-        items.animate().scaleX(0.88f).scaleY(0.88f).translationY(-5 * vh).setDuration(900).setInterpolator(slide)
-        meta.animate().translationY(-10 * vh).setDuration(900).setInterpolator(slide)
+        items.animate().scaleX(0.88f).scaleY(0.88f).translationY(-8 * vh).setDuration(900).setInterpolator(slide)
+        meta.animate().translationY(-7.5f * vh).setDuration(900).setInterpolator(slide)
         for (v in arrayOf(letter, scrub, pos, hint, topEnd)) v.animate().alpha(0f).setDuration(600).setInterpolator(ease)
         showFact()
         main.removeCallbacks(stepTick); main.postDelayed(stepTick, STEP_MS)
